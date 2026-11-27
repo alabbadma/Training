@@ -1,0 +1,8 @@
+<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>تقييم الورشة</title><meta property="og:title" content="تقييم الورشة"><link rel="stylesheet" href="ui.css"><main><header><div><h1 id="heading">نموذج الورشة</h1><span id="sub"></span></div></header><div id="notice" role="status"></div><div id="app"></div><footer>جميع الحقوق محفوظة<br>أ. محمد بن عبدالعزيز العباد 0563660366</footer></main><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="config.js"></script><script src="common.js"></script><script>
+const code=location.search.slice(1);
+if(/^[A-Za-z0-9_-]{22}$/.test(code)){
+ const hex=Array.from(atob(code.replaceAll('-','+').replaceAll('_','/')+'=='),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+ const id=[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+ history.replaceState(null,'','form.html?event='+id+'&type=evaluate');
+}
+</script><script type="module" src="form.mjs"></script><script src="press.js"></script></html>

@@ -167,16 +167,24 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
  const tools=text('section','');tools.className='toolbar';root.append(tools);action(tools,'＋ صفحة عامة',()=>addPage(false));action(tools,'＋ مسار خاص',()=>addPage(true));
 action(tools,'حفظ النموذج والإعدادات',async()=>{if(needed.some(key=>!s.fields.some(q=>q.bind===key))){mapping.open=true;mapping.scrollIntoView();throw Error('حدّد الأسئلة من قسم ربط بيانات البطاقة والبريد')}checkSpec(s,type);await rpc('wp_saveform',{ev:event,typ:type,spec:s,opened:open});await rpc('wp_cardswitch',{ev:event,enabled:cardOpen});get('notice').textContent='تم الحفظ'});
 action(tools,'معاينة التصميم',()=>{sessionStorage.setItem('wp-preview',JSON.stringify({s,info,event,type}));location.href=link()+'&preview=1'});
-action(tools,'نسخ رابط النموذج',async()=>{await navigator.clipboard.writeText(shareLink());get('notice').textContent='تم نسخ الرابط'});action(tools,'تحميل QR باسم الورشة',qr);action(tools,'عرض الردود والتصدير',responses);
+action(tools,'مشاركة رابط النموذج',shareDialog);action(tools,'تحميل QR باسم الورشة',qr);action(tools,'عرض الردود والتصدير',responses);
 const out=text('section','');out.id='responses';out.hidden=true;root.append(out);const home=text('a','العودة للورش');home.href='index.html';root.append(home);
  if(focusQuestion){const n=document.querySelector('[data-question="'+CSS.escape(focusQuestion)+'"]');focusQuestion='';n?.scrollIntoView({block:'nearest'})}
  else if(previous){const n=document.querySelector('[data-question="'+CSS.escape(previous[0])+'"]');if(n)window.scrollBy(0,n.getBoundingClientRect().top-previous[1]);else window.scrollTo(0,scroll)}
  else window.scrollTo(0,scroll);
 }
+function shareDialog(){
+ const dlg=document.createElement('dialog');dlg.dir='rtl';dlg.style.cssText='width:min(92vw,520px);border:1px solid #c8d9d3;border-radius:16px;padding:20px';
+ const title=text('h2','مشاركة رابط '+name);const field=document.createElement('input');field.readOnly=true;field.dir='ltr';field.style.width='100%';field.setAttribute('aria-label','رابط المتدرب');field.value=link();field.onclick=()=>field.select();
+ dlg.append(title,field);check(dlg,'اختصار الرابط',false,v=>field.value=v?shareLink():link());
+ const hint=text('p','');hint.setAttribute('role','status');
+ action(dlg,'نسخ الرابط',async()=>{try{await navigator.clipboard.writeText(field.value);hint.textContent='تم نسخ الرابط'}catch{field.focus();field.select();hint.textContent='الرابط محدد، انسخه من المتصفح'}});
+ action(dlg,'إغلاق',()=>dlg.close());dlg.append(hint);dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal()
+}
 function shareLink(){
- if(type!=='register')return link();
+ 
  const code=btoa(String.fromCharCode(...event.replace(/-/g,'').match(/../g).map(x=>parseInt(x,16)))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
- return new URL('./#'+code,location.href).href
+ return new URL((type==='evaluate'?'e.html?':'r.html?')+code,location.href).href
 }
 function link(){const u=new URL('form.html',location.href);u.searchParams.set('event',event);u.searchParams.set('type',type);return u.href}
 function qr(){const c=document.createElement('canvas');c.width=640;c.height=770;const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,640,770);g.textAlign='center';g.direction='rtl';g.fillStyle=info.theme;g.font='bold 32px Tahoma';g.fillText(info.title,320,55,600);g.font='24px Tahoma';g.fillText(name,320,110);const qr=new (require('./index'))(-1,0);qr.addData(shareLink());qr.make();const n=qr.getModuleCount(),step=Math.floor(540/(n+8));g.fillStyle='black';for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(qr.isDark(r,k))g.fillRect(Math.floor((640-n*step)/2)+k*step,180+r*step,step,step);const a=document.createElement('a');a.href=c.toDataURL();a.download=name+'-'+info.title+'.png';a.click()}
