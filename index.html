@@ -1,4 +1,11 @@
-<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>إدارة الورش</title><link rel="stylesheet" href="ui.css"><main><header><h1>إدارة الورش</h1></header><div id="notice" role="status"></div>
+<!doctype html><html dir="rtl" lang="ar"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><script>
+const registrationCode=location.hash.slice(1);
+if(/^[A-Za-z0-9_-]{22}$/.test(registrationCode)){
+ const hex=Array.from(atob(registrationCode.replaceAll('-','+').replaceAll('_','/')+'=='),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+ const id=[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+ location.replace('form.html?event='+id+'&type=register');
+}
+</script><title>إدارة الورش</title><link rel="stylesheet" href="ui.css"><main><header><h1>إدارة الورش</h1></header><div id="notice" role="status"></div>
 <section id="login"><h2>دخول الإدارة</h2><form id="signin"><label>البريد الإلكتروني<input type="email" name="email" required autocomplete="username"></label><label>كلمة المرور<input type="password" name="password" required autocomplete="current-password"></label><button>دخول</button></form></section>
 <div id="desk" hidden><button id="newEvent">إنشاء ورشة</button><button id="logout">خروج</button>
 <section id="editor" hidden><h2>إعداد ورشة جديدة</h2><form id="create"><label>اسم الورشة<input name="title" required maxlength="120"></label><label>بروشور الورشة لاستخراج الألوان<input id="poster" type="file" accept="image/*"></label><div class="grid"><label>اللون الأساسي<input name="theme" type="color" value="#075261"></label><label>لون التمييز<input name="accent" type="color" value="#e99828"></label></div><p id="preview" style="padding:16px;text-align:center;color:white;border-radius:12px"></p>

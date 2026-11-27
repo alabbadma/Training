@@ -49,6 +49,7 @@ export function validate(q,v){
  if(q.kind==='multi'){if(!Array.isArray(v)||v.some(x=>!q.options.includes(x)))fail();return}
  if(q.kind==='file'){if(!Array.isArray(v)||v.length>(q.maxFiles||1))fail();for(const f of v){if(typeof f.name!=='string'||typeof f.data!=='string'||!Number.isInteger(f.size)||f.size<1||f.size>q.mb*1048576||f.data.length!==4*Math.ceil(f.size/3)||!q.ext.includes(f.name.split('.').pop().toLowerCase()))fail()}return}
  if(typeof v!=='string'||v.length>6000)fail();
+ if((q.bind==='nid'||(['text','number'].includes(q.kind)&&/جوال|هاتف/.test(q.label)))&&(!/^\d+$/.test(v)||v.length!==(Number(q.length)||10)))fail();
  if(q.kind==='number'&&(!/^\d+$/.test(v)||(q.length&&v.length!==q.length)))fail();
  if(q.kind==='email'&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))fail();
  if(['radio','select'].includes(q.kind)&&!q.options.includes(v))fail();

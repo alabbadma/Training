@@ -8,7 +8,7 @@ async function load(){const items=await rpc('wp_events');el('events').replaceChi
 if(!event.active)button(a,'تفعيل الورشة',async()=>{await rpc('wp_publish',{ev:event.id});await load()});
 else{button(a,'نسخ رابط البطاقات',async()=>{await navigator.clipboard.writeText(url('pass.html',event.id));inform('تم نسخ الرابط')});for(const [page,label] of [['kiosk.html','فتح كشك التحضير'],['pass.html','صفحة البطاقات']]){const link=document.createElement('a');link.className='btn';link.href=url(page,event.id);link.target='_blank';link.rel='noopener';link.textContent=label;a.append(link)}}
 for(const [kind,title] of [['register','التسجيل'],['evaluate','التقييم']]){const l=document.createElement('a');l.className='btn';l.href=url('builder.html',event.id)+'&type='+kind;l.textContent=kind==='register'?'إنشاء نموذج تسجيل':title+' والردود';a.append(l)}
-button(a,'المشاركون والتقرير',()=>{selection=event.id;trainerPanel.open=false;trainerPanel.querySelector(".scroll").replaceChildren();trainerPanel.querySelector("input").value="";el('selected').textContent=event.title;el('details').hidden=false;el('report').replaceChildren();el('download').hidden=true;el('details').scrollIntoView()});const bar=document.createElement('div');bar.className='toolbar';bar.append(...a.querySelectorAll('button,a.btn'));a.append(bar);el('events').append(a)}if(!items.length)el('events').textContent='لا توجد ورش بعد.'}
+button(a,'المشاركون والتقرير',async()=>{selection=event.id;trainerPanel.open=false;trainerPanel.querySelector(".scroll").replaceChildren();trainerPanel.querySelector("input").value="";el('selected').textContent=event.title;el('details').hidden=false;el('report').replaceChildren();el('download').hidden=true;el('details').scrollIntoView();list.replaceChildren();summary.textContent='جارٍ تحميل المسجلين…';candidates.querySelector('input').value='';await refreshCandidates(event.id)});const bar=document.createElement('div');bar.className='toolbar';bar.append(...a.querySelectorAll('button,a.btn'));a.append(bar);el('events').append(a)}if(!items.length)el('events').textContent='لا توجد ورش بعد.'}
 async function enter(){if(await rpc('wp_role')!=='admin')throw Error('يلزم حساب مدير.');await load();el('login').hidden=true;el('desk').hidden=false}
 el('signin').onsubmit=task(async e=>{if(!db)throw Error('أكمل إعداد الاتصال في config.js');const v=new FormData(e.target);const {error}=await db.auth.signInWithPassword(Object.fromEntries(v));if(error)throw error;await enter()});
 el('logout').onclick=task(async()=>{await db.auth.signOut();location.reload()});
@@ -20,7 +20,7 @@ const colors=[...bins.keys()].sort((a,b)=>bins.get(b)-bins.get(a)).map(x=>x.spli
 el('excel').onchange=task(async()=>{rows=[];el('count').textContent='';const file=el('excel').files[0];if(!file)return;const wb=XLSX.read(await file.arrayBuffer());const all=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''});const headers=all.shift()||[];for(const [id,regex] of [['ids',/هوية|السجل|national.?id/i],['names',/اسم|name/i]]){const s=el(id);s.replaceChildren();headers.forEach((v,i)=>s.add(new Option(v||'عمود '+(i+1),i)));s.selectedIndex=headers.findIndex(v=>regex.test(v))}rows=all.filter(r=>r.some(x=>String(x).trim()));el('count').textContent='عدد السجلات: '+rows.length});
 function digits(s){return String(s).trim().replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632)}
 form.onsubmit=task(async()=>{if(rows.length&&(el('ids').selectedIndex<0||el('names').selectedIndex<0))throw Error('اختر ملف الأسماء وعمودي الهوية والاسم');const seen=new Set();const roster=rows.map((r,i)=>{const id=digits(r[el('ids').value]),name=String(r[el('names').value]||'').trim();if(!/^\d{10}$/.test(id)||!name||seen.has(id))throw Error('تحقق من بيانات السجل '+(i+1)+' أو تكراره');seen.add(id);return{id,name}});const settings=Object.fromEntries(new FormData(form));settings.checkout=f.checkout.checked;settings.early=settings.checkout&&f.early.checked;if(settings.first>settings.last||settings.opens>settings.punctual||settings.punctual>settings.closes||(settings.checkout&&(settings.closes>settings.exit_start||settings.exit_start>settings.exit_end)))throw Error('راجع ترتيب التواريخ والأوقات');await rpc('wp_create',{settings,roster});rows=[];form.reset();el('count').textContent='';preview();el('editor').hidden=true;await load();inform('حُفظت الورشة. اضغط تفعيل الورشة لإتاحة البطاقات.')});
-el('addition').onsubmit=task(async e=>{const data=Object.fromEntries(new FormData(e.target));await rpc('wp_add',{ev:selection,nid:digits(data.nid),fullname:data.fullname});e.target.reset();inform('تم اعتماد المشارك')});
+el('addition').onsubmit=task(async e=>{const data=Object.fromEntries(new FormData(e.target));await rpc('wp_add',{ev:selection,nid:digits(data.nid),fullname:data.fullname});e.target.reset();await refreshCandidates(selection);inform('تم اعتماد المشارك')});
 el('refresh').onclick=task(async()=>{const key=selection;const data=[];for(;;){const batch=await rpc('wp_report',{event_key:key,row_offset:data.length});data.push(...batch);if(batch.length<500)break;}if(key!==selection)return;reportRows=[['اليوم','رقم الهوية','الاسم','الحضور','الانصراف','حالة الحضور','حالة الانصراف'],...data.map(r=>[r.event_day,r.national_id,r.fullname,r.arrival_time||'',r.departure_time||'',!r.arrival_time?'غائب':r.arrived_late?'متأخر':'حاضر',r.departed_early?'مبكر':r.departure_time?'نظامي':''])];el('report').replaceChildren();reportRows.forEach(row=>{const tr=el('report').insertRow();row.forEach(v=>tr.insertCell().textContent=v)});el('download').hidden=false});
 el('download').onclick=task(()=>{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(reportRows),'الحضور');XLSX.writeFile(wb,'تقرير-'+el('selected').textContent+'.xlsx')});
 let recovering=new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
@@ -62,3 +62,34 @@ trainerPanel.querySelector('button').onclick=task(async()=>{
  if(!name||!/^\d{10}$/.test(id)||seen.has(id))throw Error('راجع صف المدربين '+(i+2));seen.add(id);return{name,id,email,mobile}});
  const count=await rpc('wp_import_trainers',{event_key:key,roster});if(key===selection){await showTrainers(key);inform('تم حفظ '+count+' من المدربين')}
 });
+
+const candidates=document.createElement('section');
+candidates.innerHTML='<h3>اعتماد المتدربين وإصدار البطاقات</h3><label>استيراد متدربين من Excel (الأعمدة: الاسم، رقم الهوية)<input type="file" accept=".xlsx,.xls,.csv"></label><div class="toolbar"></div><p role="status"></p><div class="scroll"></div>';
+el('addition').before(candidates);
+const list=candidates.querySelector('.scroll'), summary=candidates.querySelector('p'),actions=candidates.querySelector('.toolbar');
+let revision=0;
+async function refreshCandidates(key){
+ const version=++revision, rows=[];
+ for(;;){const batch=await rpc('wp_candidates',{event_key:key,after_id:rows.at(-1)?.id||''});rows.push(...batch);if(batch.length<500)break}
+ if(selection!==key||version!==revision)return;
+ const table=document.createElement('table');
+ const header=table.insertRow();for(const label of ['الاسم','الهوية','البطاقة'])header.insertCell().textContent=label;
+ for(const row of rows){const tr=table.insertRow();tr.insertCell().textContent=row.name;tr.insertCell().textContent=row.id;const cell=tr.insertCell();
+ if(row.approved)cell.textContent='معتمد';else button(cell,'اعتماد',async()=>{await rpc('wp_approve',{event_key:key,identity_no:row.id});await refreshCandidates(key)})}
+ list.replaceChildren(table);summary.textContent='عدد المتدربين '+rows.length+' · بانتظار الاعتماد '+rows.filter(r=>!r.approved).length;
+}
+button(actions,'تحديث القائمة',()=>refreshCandidates(selection));
+button(actions,'اعتماد الجميع',async()=>{const key=selection;if(!confirm('اعتماد جميع المتدربين المنتظرين في هذه الورشة؟'))return;const n=await rpc('wp_approve',{event_key:key,identity_no:null});await refreshCandidates(key);inform('عدد الاعتمادات الجديدة '+n)});
+button(actions,'استيراد من Excel',async()=>{
+ const key=selection,input=candidates.querySelector('input'),file=input.files[0];if(!file)throw Error('اختر ملف المتدربين');
+ const {readSheet}=await import('./excel-tools.mjs');const {headers,rows}=await readSheet(file);
+ const name=headers.findIndex(x=>['الاسم','اسم المتدرب','الاسم الكامل'].includes(x.trim())),id=headers.findIndex(x=>x.trim()==='رقم الهوية');
+ if(name<0||id<0)throw Error('أضف عمودي الاسم ورقم الهوية إلى الصف الأول');
+ const roster=rows.map((r,i)=>{const record={id:digits(String(r[id]??'').trim()),name:String(r[name]??'').trim()};if(!/^\d{10}$/.test(record.id)||!record.name||record.name.length>150)throw Error('راجع صف '+(i+2));return record});
+ const count=await rpc('wp_candidates_import',{event_key:key,roster});await refreshCandidates(key);if(selection===key){input.value='';inform('تمت إضافة '+count+' إلى قائمة الانتظار')}
+});
+let polling=false;
+setInterval(async()=>{
+ if(polling||document.hidden||!selection||el('details').hidden||el('desk').hidden)return;
+ polling=true;try{await refreshCandidates(selection)}catch(e){summary.textContent=e.message}finally{polling=false}
+},15000);
