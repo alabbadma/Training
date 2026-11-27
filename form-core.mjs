@@ -1,0 +1,39 @@
+export const kinds={text:'نص قصير',long:'نص مطوّل',number:'أرقام',email:'بريد إلكتروني',radio:'اختيار واحد',multi:'اختيارات متعددة',select:'قائمة منسدلة',stars:'نجوم',thumb:'إبهام',heart:'قلوب',file:'ملف مرفق'};
+export const digits=s=>String(s??'').replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c<'۰'?1632:1776)));
+export function defaults(type){
+ const field=(id,label,kind,bind)=>({id,label,kind,bind,required:true,page:0});
+ return {pages:['الصفحة الأولى'],fields:type==='register'?[field('name','الاسم الكامل','text','name'),{...field('nid','رقم الهوية','number','nid'),length:10},field('email','البريد الإلكتروني','email','email')]:[{...field('rating','كيف تقيّم الورشة؟','stars',''),scale:5}],domain:'',message:'شكرًا لك، تم استلام ردك.',mail:false,subject:'تأكيد التسجيل في {{الورشة}}',body:'أهلًا {{name}}، تم تسجيلك في {{الورشة}}. بطاقتك: {{البطاقة}}',linked:false};
+}
+export function visible(q,a){return !q.when||[].concat(a[q.when]??[]).includes(q.equals)}
+export function pageFields(s,p,a){const clean={};const result=[];for(const q of s.fields){if(q.page>p||!visible(q,clean))continue;if(q.page===p)result.push(q);clean[q.id]=a[q.id]}return result}
+export function walk(s,answers,check=false){
+ const out={},pages=[];let p=0;while(p<s.pages.length){pages.push(p);let next=p+1;
+ for(const q of s.fields.filter(q=>q.page===p)){if(!visible(q,out))continue;let v=answers[q.id];if(q.kind==='number')v=digits(v).trim();if(typeof v==='string')v=v.trim();if(check)validate(q,v);if(v!==undefined)out[q.id]=v;
+ if(q.routeValue&&v===q.routeValue)next=q.target==='end'?s.pages.length:Number(q.target)}
+ if(!(next>p))throw Error('راجع مسار الانتقال بين الصفحات');p=next}
+ return {out,pages};
+}
+export function validate(q,v){
+ const empty=v==null||v===''||(Array.isArray(v)&&!v.length);const fail=()=>{throw Error('تحقق من حقل «'+q.label+'»')};if(empty){if(q.required)fail();return}
+ if(q.kind==='multi'){if(!Array.isArray(v)||v.some(x=>!q.options.includes(x)))fail();return}
+ if(q.kind==='file'){if(!Array.isArray(v)||v.length>(q.maxFiles||1))fail();for(const f of v){if(typeof f.name!=='string'||typeof f.data!=='string'||!Number.isInteger(f.size)||f.size<1||f.size>q.mb*1048576||f.data.length!==4*Math.ceil(f.size/3)||!q.ext.includes(f.name.split('.').pop().toLowerCase()))fail()}return}
+ if(typeof v!=='string'||v.length>6000)fail();
+ if(q.kind==='number'&&(!/^\d+$/.test(v)||(q.length&&v.length!==q.length)))fail();
+ if(q.kind==='email'&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v))fail();
+ if(['radio','select'].includes(q.kind)&&!q.options.includes(v))fail();
+ if(['stars','heart','thumb'].includes(q.kind)&&(!/^[1-9]$/.test(v)||+v>q.scale))fail();
+}
+export function checkSpec(s,type){
+ if(!s.pages?.length||!s.fields?.length)throw Error('أضف سؤالًا واحدًا على الأقل');
+ const seen=new Set(),bindings=new Set();let prev=-1;
+ for(const q of s.fields){if(!q.label.trim()||!kinds[q.kind]||seen.has(q.id)||!Number.isInteger(q.page)||q.page<prev||q.page>=s.pages.length)throw Error('راجع ترتيب الصفحات وعناوين الأسئلة');prev=q.page;
+ if(q.when&&!seen.has(q.when))throw Error('سؤال الشرط يجب أن يسبق السؤال التابع');seen.add(q.id);
+ if(q.bind){if(bindings.has(q.bind)||!q.required||q.when||q.page!==0)throw Error('حقول المشارك الأساسية مطلوبة في الصفحة الأولى');bindings.add(q.bind)}
+ if(['multi','radio','select'].includes(q.kind)&&!q.options?.length)throw Error('أدخل خيارات السؤال');
+ if(q.routeValue&&(!['radio','select'].includes(q.kind)||!q.options.includes(q.routeValue)||(q.target!=='end'&&!(Number(q.target)>q.page&&Number(q.target)<s.pages.length))))throw Error('اختر مسارًا صالحًا بعد السؤال');
+ if(q.kind==='file'&&(!q.ext?.length||!(q.mb>0&&q.mb<=5)||!(q.maxFiles>=1&&q.maxFiles<=5)))throw Error('حدد أنواع الملفات وعددها وحجمها حتى 5 MB للملف');
+ }
+ if(type==='register'&&!['name','nid','email'].every(x=>bindings.has(x)))throw Error('يلزم الاسم والهوية والبريد للتسجيل');
+ if(s.linked&&type==='evaluate'&&!bindings.has('nid'))throw Error('أضف حقل هوية مربوطًا بالمشارك للتقييم المرتبط');
+ if(s.mail&&!bindings.has('email'))throw Error('يلزم حقل بريد لإرسال التأكيد');
+}
