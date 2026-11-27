@@ -7,11 +7,33 @@ export function defaults(type){
 export function visible(q,a){return !q.when||[].concat(a[q.when]??[]).includes(q.equals)}
 export function pageFields(s,p,a){const clean={};const result=[];for(const q of s.fields){if(q.page>p||!visible(q,clean))continue;if(q.page===p)result.push(q);clean[q.id]=a[q.id]}return result}
 export function walk(s,answers,check=false){
- const out={},pages=[];let p=0;while(p<s.pages.length){pages.push(p);let next=p+1;
- for(const q of s.fields.filter(q=>q.page===p)){if(!visible(q,out))continue;let v=answers[q.id];if(q.kind==='number')v=digits(v).trim();if(typeof v==='string')v=v.trim();if(check)validate(q,v);if(v!==undefined)out[q.id]=v;
- if(q.routeValue&&v===q.routeValue)next=q.target==='end'?s.pages.length:Number(q.target)}
- if(!(next>p))throw Error('راجع مسار الانتقال بين الصفحات');p=next}
- return {out,pages};
+ const out={},pages=[],shown=[];let p=0;
+ while(p<s.pages.length){
+   pages.push(p);let next=s.pageNext?.[p]||String(p+1);
+   for(const q of s.fields.filter(q=>q.page===p)){
+     if(!visible(q,out))continue;
+     shown.push(q.id);
+     let v=answers[q.id];
+     if(q.kind==='number')v=digits(v).trim();
+     if(typeof v==='string')v=v.trim();
+     if(check)validate(q,v);
+     if(v!==undefined)out[q.id]=v;
+     const values=Array.isArray(v)?v:[v];
+     const rule=(q.routes||[]).find(r=>values.includes(r.value));
+     const answered=v!=null&&v!==''&&(!Array.isArray(v)||v.length>0);
+     const dest=rule?.target||(answered?q.after:null);
+     if(dest){next=dest;break}
+     if(q.routeValue&&v===q.routeValue)next=q.target;
+   }
+   p=next==='end'?s.pages.length:Number(next);
+   if(!(p>pages.at(-1)))throw Error('راجع مسار الصفحات');
+ }
+ // Identity fields still needed for the card are collected on the last visited page.
+ for(const q of s.fields.filter(q=>q.bind&&!shown.includes(q.id))){
+   const v=q.kind==='number'?digits(answers[q.id]).trim():String(answers[q.id]??'').trim();
+   if(check)validate(q,v);out[q.id]=v;
+ }
+ return {out,pages,shown};
 }
 export function validate(q,v){
  const empty=v==null||v===''||(Array.isArray(v)&&!v.length);const fail=()=>{throw Error('تحقق من حقل «'+q.label+'»')};if(empty){if(q.required)fail();return}
@@ -28,8 +50,11 @@ export function checkSpec(s,type){
  const seen=new Set(),bindings=new Set();let prev=-1;
  for(const q of s.fields){if(!q.label.trim()||!kinds[q.kind]||seen.has(q.id)||!Number.isInteger(q.page)||q.page<prev||q.page>=s.pages.length)throw Error('راجع ترتيب الصفحات وعناوين الأسئلة');prev=q.page;
  if(q.when&&!seen.has(q.when))throw Error('سؤال الشرط يجب أن يسبق السؤال التابع');seen.add(q.id);
- if(q.bind){if(bindings.has(q.bind)||!q.required||q.when||q.page!==0)throw Error('حقول المشارك الأساسية مطلوبة في الصفحة الأولى');bindings.add(q.bind)}
+ if(q.bind){if(bindings.has(q.bind)||!q.required||q.when)throw Error('حقول المشارك الأساسية مطلوبة لإصدار البطاقة');bindings.add(q.bind)}
  if(['multi','radio','select'].includes(q.kind)&&!q.options?.length)throw Error('أدخل خيارات السؤال');
+ const validTarget=t=>t==='end'||(Number.isInteger(Number(t))&&Number(t)>q.page&&Number(t)<s.pages.length);
+ if(q.after&&!validTarget(q.after))throw Error('راجع وجهة السؤال');
+ for(const rule of q.routes||[])if(!validTarget(rule.target)||!String(rule.value).trim())throw Error('راجع شرط المسار ووجهته');
  if(q.routeValue&&(!['radio','select'].includes(q.kind)||!q.options.includes(q.routeValue)||(q.target!=='end'&&!(Number(q.target)>q.page&&Number(q.target)<s.pages.length))))throw Error('اختر مسارًا صالحًا بعد السؤال');
  if(q.kind==='file'&&(!q.ext?.length||!(q.mb>0&&q.mb<=5)||!(q.maxFiles>=1&&q.maxFiles<=5)))throw Error('حدد أنواع الملفات وعددها وحجمها حتى 5 MB للملف');
  }

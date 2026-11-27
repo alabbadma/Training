@@ -9,7 +9,7 @@ button,a{display:inline-block;background:#084d59;color:white;padding:10px 18px;b
 #status{color:#92400e}footer{background:#043f4b;color:white;font-size:11px;padding:10px}canvas{display:block;width:min(100%,300px);height:auto;margin:auto;border:1px solid #cddcde}
 #result{padding:16px;background:#f6f8f8}nav{margin-top:12px;display:flex;gap:8px;justify-content:center}nav button{background:white;color:#084d59;border:1px solid #9eb6bb}
 [hidden]{display:none!important}@page{size:65mm 96mm;margin:0}@media print{html,body,main,#result{display:block;width:65mm;height:96mm;padding:0;margin:0;border:0;border-radius:0;box-shadow:none;background:white;min-height:0}main>*:not(#result),nav,#printHint{display:none!important}canvas{width:65mm;height:96mm;border:0}}
-</style></head><body><main><header><img src="logo.png" alt="مؤسسة عبدالمنعم الراشد الإنسانية"></header><h1 id="title">بطاقة الدخول</h1>
+</style></head><body><main><h1 id="title">بطاقة الدخول</h1>
 <form novalidate><h2>استخراج بطاقة الدخول</h2><label for="nid">رقم الهوية الوطنية</label><input id="nid" dir="ltr" inputmode="numeric" maxlength="10" required><button>عرض بطاقة الدخول</button><div role="status" id="status"></div></form>
 <section id="result" hidden><canvas width="780" height="1152" aria-label="بطاقة حضور الورشة"></canvas><nav><a id="save" download="بطاقة-الدخول.pdf">تحميل البطاقة</a><button id="desktopPrint" onclick="window.print()">طباعة البطاقة</button><button id="mobilePrint" type="button" hidden>طباعة البطاقة</button></nav></section>
 <button id="back" type="button" hidden style="margin:0 0 16px">رجوع إلى صفحة البحث</button>
@@ -1283,11 +1283,11 @@ function pdfFromCanvas(canvas){
 }
 async function showCard(d){
   try{
-    const logo=document.querySelector('header img');await logo.decode();await document.fonts.ready;
+    await document.fonts.ready;
     const g=card.getContext('2d');
     function rect(x,y,w,h,color){g.fillStyle=color;g.fillRect(x,y,w,h);}
     function line(s,y,size,color,weight){g.textAlign='center';g.direction='rtl';g.fillStyle=color;g.font=weight+' '+size+'px Cairo, Arial';g.fillText(s,390,y,716);}
-    rect(0,0,780,1152,'white');g.drawImage(logo,250,23,280,280*logo.naturalHeight/logo.naturalWidth);
+    rect(0,0,780,1152,'white');line('بطاقة حضور الورشة',148,46,eventInfo.theme,700);
     rect(0,216,780,112,eventInfo.theme);rect(0,322,780,6,eventInfo.accent);
     line(eventInfo.title,288,47,'white',800);
     line('بطاقة الدخول',395,32,'#58747b',600);line(d.name,483,62,'#043e49',800);
