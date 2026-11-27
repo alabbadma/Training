@@ -3,7 +3,7 @@ import {get,event,type,text,action,edge,params} from './forms-ui.mjs';
 const root=get('app'),a={},preview=params.has('preview');let s,info,p=0,verified='',busy=false,uploads=0,visitor;
 function fail(e){get('notice').textContent=e.message}
 function draw(){
- const path=walk(s,a),fields=s.fields.filter(q=>q.page===p&&path.shown.includes(q.id));if(p===path.pages.at(-1))fields.push(...s.fields.filter(q=>q.bind&&!path.shown.includes(q.id)));root.replaceChildren();const box=text('section','');root.append(box);if(s.pages.length>1)box.append(text('h2',s.pages[p]));
+ const path=walk(s,a),fields=path.onPage[p].map(id=>s.fields.find(q=>q.id===id));if(p===path.pages.at(-1))fields.push(...s.fields.filter(q=>q.bind&&!path.shown.includes(q.id)));root.replaceChildren();const box=text('section','');root.append(box);if(s.pages.length>1)box.append(text('h2',s.pages[p]));
  const redraw=()=>{get('notice').textContent='';draw()};
  for(const q of fields){const group=document.createElement('fieldset');group.append(text('legend',q.label+(q.required?' *':'')));if(q.hint)group.append(text('small',q.hint));box.append(group);const v=a[q.id];
  if(['text','number','email','long'].includes(q.kind)){const inp=document.createElement(q.kind==='long'?'textarea':'input');inp.value=v??'';inp.placeholder=q.hint||'';if(q.kind==='number')inp.inputMode='numeric';if(q.kind==='email')inp.type='email';inp.setAttribute('aria-label',q.label);inp.oninput=()=>a[q.id]=q.kind==='number'?digits(inp.value):inp.value;

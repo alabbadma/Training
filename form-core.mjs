@@ -7,12 +7,12 @@ export function defaults(type){
 export function visible(q,a){return !q.when||[].concat(a[q.when]??[]).includes(q.equals)}
 export function pageFields(s,p,a){const clean={};const result=[];for(const q of s.fields){if(q.page>p||!visible(q,clean))continue;if(q.page===p)result.push(q);clean[q.id]=a[q.id]}return result}
 export function walk(s,answers,check=false){
- const out={},pages=[],shown=[];let p=0;
- while(p<s.pages.length){
-   pages.push(p);let next=s.pageNext?.[p]||String(p+1);
-   for(const q of s.fields.filter(q=>q.page===p)){
-     if(!visible(q,out))continue;
-     shown.push(q.id);
+ const out={},pages=[],shown=[],onPage={};
+ function visit(page,host,inline){
+   let next=s.pageNext?.[page]||String(page+1);
+   for(const q of s.fields.filter(q=>q.page===page)){
+     if(!visible(q,out)||shown.includes(q.id))continue;
+     shown.push(q.id);onPage[host].push(q.id);
      let v=answers[q.id];
      if(q.kind==='number')v=digits(v).trim();
      if(typeof v==='string')v=v.trim();
@@ -22,10 +22,18 @@ export function walk(s,answers,check=false){
      const rule=(q.routes||[]).find(r=>values.includes(r.value));
      const answered=v!=null&&v!==''&&(!Array.isArray(v)||v.length>0);
      const dest=rule?.target||(answered?q.after:null);
-     if(dest){next=dest;break}
+     if(dest && s.privatePages?.[Number(dest)] && Number(dest)>page){
+       visit(Number(dest),host,true);
+     }else if(dest){next=dest;break}
+     if(inline && q.resumeGeneral)break;
      if(q.routeValue&&v===q.routeValue)next=q.target;
    }
-   p=next==='end'?s.pages.length:Number(next);
+   return next;
+ }
+ let p=0;
+ while(p<s.pages.length){
+   pages.push(p);onPage[p]=[];
+   const next=visit(p,p,false);p=next==='end'?s.pages.length:Number(next);
    if(!(p>pages.at(-1)))throw Error('راجع مسار الصفحات');
  }
  // Identity fields still needed for the card are collected on the last visited page.
@@ -33,7 +41,7 @@ export function walk(s,answers,check=false){
    const v=q.kind==='number'?digits(answers[q.id]).trim():String(answers[q.id]??'').trim();
    if(check)validate(q,v);out[q.id]=v;
  }
- return {out,pages,shown};
+ return {out,pages,shown,onPage};
 }
 export function validate(q,v){
  const empty=v==null||v===''||(Array.isArray(v)&&!v.length);const fail=()=>{throw Error('تحقق من حقل «'+q.label+'»')};if(empty){if(q.required)fail();return}

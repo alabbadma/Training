@@ -4,7 +4,19 @@ let s,info,open,cardOpen;const root=get('app'),opts=a=>a.map(x=>[x,x]),name=type
 function draw(){root.replaceChildren();const settings=text('section','');root.append(settings);check(settings,'استقبال الردود',open,v=>open=v);check(settings,'إتاحة استخراج البطاقات لهذه الورشة',cardOpen,v=>cardOpen=v);
 check(settings,'ربط التقييم بالمشارك عبر الهوية',s.linked,v=>{s.linked=v;if(type==='evaluate'&&!v)s.fields.forEach(q=>{if(q.bind==='nid')delete q.bind});draw()});if(type==='register')settings.lastChild.remove();
 control(settings,'نطاق البريد المسموح (اتركه فارغًا للتسجيل العام)',s.domain,v=>s.domain=v.trim().toLowerCase().replace(/^@/,''));control(settings,'رسالة نجاح الإرسال',s.message,v=>s.message=v);
-check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()});if(s.mail){control(settings,'عنوان البريد',s.subject,v=>s.subject=v);const bodyLabel=text('label','نص البريد');const area=document.createElement('textarea');area.rows=6;area.value=s.body;area.oninput=()=>s.body=area.value;bodyLabel.append(area);settings.append(bodyLabel);settings.append(text('small','المتغيرات: {{الورشة}}، {{البطاقة}}، '+s.fields.filter(q=>q.kind!=='file').map(q=>'{{'+q.id+'}}').join('، ')))}
+check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()});if(s.mail){
+ const label=text('label','صورة مرفقة مع رسالة التأكيد (PNG أو JPEG حتى 500 KB)');
+ const image=document.createElement('input');image.type='file';image.accept='image/png,image/jpeg';
+ image.onchange=async()=>{const file=image.files[0];if(!file)return;
+ try{if(file.size>500*1024)throw Error('اختر صورة أصغر من 500 KB');
+ const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file)});
+ if(!data.startsWith('iVBORw0KGgo')&&!data.startsWith('/9j/'))throw Error('اختر صورة PNG أو JPEG');
+ s.mailImage={filename:file.name.replace(/[^a-zA-Z0-9._ء-ي -]/g,'_'),content:data};draw()
+ }catch(e){get('notice').textContent=e.message}};
+ label.append(image);settings.append(label);
+ if(s.mailImage){settings.append(text('small',s.mailImage.filename));action(settings,'إزالة المرفق',()=>{delete s.mailImage;draw()})}
+ control(settings,'عنوان البريد',s.subject,v=>s.subject=v);const bodyLabel=text('label','نص البريد');const area=document.createElement('textarea');area.rows=6;area.value=s.body;area.oninput=()=>s.body=area.value;bodyLabel.append(area);settings.append(bodyLabel);settings.append(text('small','المتغيرات: {{الورشة}}، {{البطاقة}}، '+s.fields.filter(q=>q.kind!=='file').map(q=>'{{'+q.id+'}}').join('، ')))}
+ action(settings,'جعل كل الأسئلة إجبارية',()=>{s.requireNew=true;for(const q of s.fields)q.required=true;draw();get('notice').textContent='تم تحديد جميع الأسئلة كإجبارية. احفظ التغييرات.'});
  const styleBox=text('section','');styleBox.append(text('h2','مظهر نموذج المتدرب'));root.append(styleBox);
  control(styleBox,'الثيم',s.look||'classic',v=>s.look=v,[['classic','أبيض كلاسيكي'],['tinted','ملوّن بلون الورشة'],['cards','بطاقات فضية']]);
  control(styleBox,'شكل الحقول',s.shape||'soft',v=>s.shape=v,[['soft','زوايا ناعمة'],['square','مستطيل'],['line','خط سفلي']]);
@@ -21,12 +33,12 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
    },[['','اختر السؤال'],...available.map(q=>[q.id,q.label])]);
  }
  function pageDestinations(p){return [['','يكمل عادي'],...s.pages.flatMap((title,i)=>i>p?[[String(i),title]]:[]),['end','إنهاء النموذج']]}
- function addPage(branch){
+ function addPage(branch,render=true){
    const title=prompt(branch?'اسم المسار الخاص':'اسم صفحة الأسئلة العامة')?.trim();
    if(!title)return;
    s.pages.push(title);
    (s.privatePages??=[])[s.pages.length-1]=branch;
-   updateFlow();draw()
+   updateFlow();if(render)draw();return String(s.pages.length-1)
  }
  function updateFlow(){
    if(!s.privatePages)return;
@@ -70,10 +82,11 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
          });
          const rule=q.routes?.find(r=>r.value===value);
          control(row,'بعد الإجابة',rule?.target||(q.routeValue===value?q.target:''),target=>{
+           if(target==='new'){const dest=addPage(true,false);if(!dest){draw();return}target=dest}
            if(q.routeValue===value){delete q.routeValue;delete q.target}
            q.routes=(q.routes||[]).filter(r=>r.value!==value);
-           if(target)q.routes.push({value,target})
-         },dests);
+           if(target)q.routes.push({value,target});draw()
+         },[...dests,['new','＋ إنشاء مسار خاص لهذه الإجابة']]);
          action(row,'حذف الخيار',()=>{q.options.splice(i,1);q.routes=(q.routes||[]).filter(r=>r.value!==value);if(q.routeValue===value)delete q.routeValue;draw()});
        }
        action(card,'＋ خيار',()=>{let n=q.options.length+1;while(q.options.includes('خيار '+n))n++;q.options.push('خيار '+n);draw()});
@@ -85,6 +98,7 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
        action(more,'شرط انتقال',()=>{(q.routes??=[]).push({value:'',target:'end'});draw()})}
      }
      if(!q.bind)check(card,'إجباري',q.required,v=>q.required=v);else card.append(text('small','إجباري · مرتبط ببيانات المشارك'));
+     if(s.privatePages?.[p])control(card,'بعد سؤال المسار',q.resumeGeneral?'general':'inside',v=>q.resumeGeneral=v==='general',[['inside','يكمل في نفس المسار'],['general','يكمل عادي في النموذج العام']]);
      card.append(more);
      control(more,'التلميح',q.hint,v=>q.hint=v);
      control(more,'وجهة السؤال الافتراضية',q.after||'',v=>q.after=v,dests);
@@ -93,11 +107,11 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
      for(const [step,label] of [[-1,'تقديم'],[1,'تأخير']]){const ix=s.fields.indexOf(q),other=s.fields[ix+step];if(other?.page===p)action(more,label,()=>{[s.fields[ix],s.fields[ix+step]]=[other,q];draw()})}
      action(more,'حذف السؤال',()=>{s.fields=s.fields.filter(x=>x!==q);draw()})
    }
-   const picker=text('details','');picker.append(text('summary','＋ إضافة سؤال'));box.append(picker);
-   for(const [kind,label] of Object.entries(kinds))action(picker,label,()=>{const q={id:'q'+crypto.randomUUID().slice(0,8),label:'سؤال جديد',page:p,kind,required:false};configure(q,kind);s.fields.push(q);s.fields.sort((a,b)=>a.page-b.page);draw()});
-   control(box,'بعد نهاية الصفحة',s.manualNext?.[p]?s.pageNext[p]:'',v=>{(s.manualNext??={})[p]=!!v;(s.pageNext??={})[p]=v;updateFlow();draw()},pageDestinations(p));
+   const addLabel=s.privatePages?.[p]?'إضافة سؤال مسار':'إضافة سؤال';
+   control(box,addLabel,'',kind=>{if(!kind)return;const q={id:'q'+crypto.randomUUID().slice(0,8),label:'سؤال جديد',page:p,kind,required:!!s.requireNew};configure(q,kind);s.fields.push(q);s.fields.sort((a,b)=>a.page-b.page);draw()},[['','＋ اختر نوع الإجابة'],...Object.entries(kinds)]);
+   if(!s.privatePages?.[p])control(box,'بعد نهاية الصفحة',s.manualNext?.[p]?s.pageNext[p]:'',v=>{(s.manualNext??={})[p]=!!v;(s.pageNext??={})[p]=v;updateFlow();draw()},pageDestinations(p));
  }
- const tools=text('section','');root.append(tools);action(tools,'＋ صفحة عامة',()=>addPage(false));action(tools,'＋ مسار خاص',()=>addPage(true));
+ const tools=text('section','');tools.className='toolbar';root.append(tools);action(tools,'＋ صفحة عامة',()=>addPage(false));action(tools,'＋ مسار خاص',()=>addPage(true));
 action(tools,'حفظ النموذج والإعدادات',async()=>{if(needed.some(key=>!s.fields.some(q=>q.bind===key))){mapping.open=true;mapping.scrollIntoView();throw Error('حدّد الأسئلة من قسم ربط بيانات البطاقة والبريد')}checkSpec(s,type);await rpc('wp_saveform',{ev:event,typ:type,spec:s,opened:open});await rpc('wp_cardswitch',{ev:event,enabled:cardOpen});get('notice').textContent='تم الحفظ'});
 action(tools,'معاينة التصميم',()=>{sessionStorage.setItem('wp-preview',JSON.stringify({s,info,event,type}));location.href=link()+'&preview=1'});
 action(tools,'نسخ رابط النموذج',async()=>{await navigator.clipboard.writeText(link());get('notice').textContent='تم نسخ الرابط'});action(tools,'تحميل QR باسم الورشة',qr);action(tools,'عرض الردود والتصدير',responses);
