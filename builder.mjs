@@ -27,7 +27,7 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
  }catch(e){get('notice').textContent=e.message}};
  label.append(image);settings.append(label);
  if(s.mailImage){settings.append(text('small',s.mailImage.filename));action(settings,'إزالة المرفق',()=>{delete s.mailImage;draw()})}
- control(settings,'عنوان البريد',s.subject,v=>s.subject=v);const bodyLabel=text('label','نص البريد');const area=document.createElement('textarea');area.rows=6;area.value=s.body;area.oninput=()=>s.body=area.value;bodyLabel.append(area);settings.append(bodyLabel);settings.append(text('small','المتغيرات: {{الورشة}}، {{البطاقة}}، '+s.fields.filter(q=>q.kind!=='file').map(q=>'{{'+q.id+'}}').join('، ')))}
+ control(settings,'عنوان البريد',s.subject,v=>s.subject=v);const bodyLabel=text('label','نص البريد');const area=document.createElement('textarea');area.rows=6;area.value=s.body;area.oninput=()=>s.body=area.value;bodyLabel.append(area);settings.append(bodyLabel);settings.append(text('small','المتغيرات: {{الورشة}}، '+s.fields.filter(q=>q.kind!=='file').map(q=>'{{'+q.id+'}}').join('، ')))}
  action(settings,'جعل كل الأسئلة إجبارية',()=>{s.requireNew=true;for(const q of s.fields)q.required=true;draw();get('notice').textContent='تم تحديد جميع الأسئلة كإجبارية. احفظ التغييرات.'});
  const styleBox=text('section','');styleBox.append(text('h2','مظهر نموذج المتدرب'));root.append(styleBox);
  control(styleBox,'الثيم',s.look||'classic',v=>s.look=v,[['classic','أبيض كلاسيكي'],['tinted','ملوّن بلون الورشة'],['cards','بطاقات فضية']]);
@@ -73,8 +73,33 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
  for(const [p,title] of s.pages.entries()){
    const box=text('section','');root.append(box);
    control(box,s.privatePages?.[p]?'اسم المسار الخاص':'عنوان الصفحة',title,v=>{s.pages[p]=v;draw()});
+   if(s.privatePages?.[p])action(box,'حذف المسار',()=>{
+     if(!confirm('حذف مسار «'+title+'» وأسئلته؟ ستتابع الإجابات المرتبطة به في المسار العام.'))return;
+     const removed=new Set(s.fields.filter(q=>q.page===p).map(q=>q.id));
+     const dest=t=>t==null||t===''||t==='end'?t:Number(t)===p?'':Number(t)>p?String(Number(t)-1):t;
+     s.fields=s.fields.filter(q=>q.page!==p);
+     for(const q of s.fields){if(q.page>p)q.page--;q.after=dest(q.after);q.target=dest(q.target);if(!q.target)delete q.routeValue;
+       q.routes=(q.routes||[]).map(r=>({...r,target:dest(r.target)})).filter(r=>r.target);
+       if(removed.has(q.when)){delete q.when;delete q.equals}}
+     const next={},manual={};s.pages.forEach((_,i)=>{const target=dest(s.pageNext?.[i]);if(i!==p&&s.manualNext?.[i]&&target){const k=i>p?i-1:i;next[k]=target;manual[k]=true}});
+     s.pageNext=next;s.manualNext=manual;s.pages.splice(p,1);s.privatePages.splice(p,1);updateFlow();draw()
+   });
    for(const q of s.fields.filter(q=>q.page===p)){
      const card=text('article','');card.dataset.question=q.id;box.append(card);card.append(text('strong','السؤال '+(s.fields.indexOf(q)+1)));
+     const handle=text('button','⠿  سحب السؤال');handle.type='button';handle.className='drag-handle';card.prepend(handle);
+     handle.onpointerdown=e=>{
+       if(e.button!==0)return;e.preventDefault();handle.setPointerCapture(e.pointerId);card.classList.add('moving');
+       let target=null,after=false;
+       function clear(){target?.classList.remove('drop-before','drop-after');target=null}
+       handle.onpointermove=ev=>{clear();if(ev.clientY<65)window.scrollBy(0,-18);else if(ev.clientY>innerHeight-65)window.scrollBy(0,18);
+         const n=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('[data-question]');if(!n||n===card||n.parentElement!==box)return;
+         target=n;const r=n.getBoundingClientRect();after=ev.clientY>r.top+r.height/2;n.classList.add(after?'drop-after':'drop-before')};
+       function finish(move){const id=target?.dataset.question;clear();card.classList.remove('moving');handle.onpointermove=handle.onpointerup=handle.onpointercancel=null;
+         if(!move||!id)return;const fields=s.fields.filter(x=>x!==q);fields.splice(fields.findIndex(x=>x.id===id)+Number(after),0,q);
+         if(fields.some((x,i)=>x.when&&fields.findIndex(y=>y.id===x.when)>=i)){get('notice').textContent='يجب أن يسبق سؤال الشرط السؤال التابع له';return}
+         s.fields=fields;focusQuestion=q.id;draw()}
+       handle.onpointerup=()=>finish(true);handle.onpointercancel=()=>finish(false)
+     };
      const head=text('div','');head.className='question-head';card.append(head);
      control(head,'السؤال',q.label,v=>q.label=v);
      const types=text('details','');types.append(text('summary','نوع الإجابة · '+kinds[q.kind]));head.append(types);tiles(types,q.kind,v=>{configure(q,v);focusQuestion=q.id;draw()});
