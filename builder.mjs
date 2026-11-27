@@ -167,18 +167,36 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
  const tools=text('section','');tools.className='toolbar';root.append(tools);action(tools,'＋ صفحة عامة',()=>addPage(false));action(tools,'＋ مسار خاص',()=>addPage(true));
 action(tools,'حفظ النموذج والإعدادات',async()=>{if(needed.some(key=>!s.fields.some(q=>q.bind===key))){mapping.open=true;mapping.scrollIntoView();throw Error('حدّد الأسئلة من قسم ربط بيانات البطاقة والبريد')}checkSpec(s,type);await rpc('wp_saveform',{ev:event,typ:type,spec:s,opened:open});await rpc('wp_cardswitch',{ev:event,enabled:cardOpen});get('notice').textContent='تم الحفظ'});
 action(tools,'معاينة التصميم',()=>{sessionStorage.setItem('wp-preview',JSON.stringify({s,info,event,type}));location.href=link()+'&preview=1'});
-action(tools,'مشاركة رابط النموذج',shareDialog);action(tools,'تحميل QR باسم الورشة',qr);action(tools,'عرض الردود والتصدير',responses);
-const out=text('section','');out.id='responses';out.hidden=true;root.append(out);const home=text('a','العودة للورش');home.href='index.html';root.append(home);
+action(tools,'مشاركة رابط النموذج',shareDialog);action(tools,'تحميل QR باسم الورشة',qr);action(tools,'عرض الردود',()=>{const u=new URL(location.href);u.searchParams.set('view','responses');u.searchParams.set('from','builder');sessionStorage.setItem('wp-preview',JSON.stringify({s,info,event,type}));location.assign(u)});
+const out=text('section','');out.id='responses';out.hidden=true;root.append(out);const home=text('a','العودة للورش');home.href='index.html?view=list';root.append(home);
  if(focusQuestion){const n=document.querySelector('[data-question="'+CSS.escape(focusQuestion)+'"]');focusQuestion='';n?.scrollIntoView({block:'nearest'})}
  else if(previous){const n=document.querySelector('[data-question="'+CSS.escape(previous[0])+'"]');if(n)window.scrollBy(0,n.getBoundingClientRect().top-previous[1]);else window.scrollTo(0,scroll)}
  else window.scrollTo(0,scroll);
 }
 function shareDialog(){
  const dlg=document.createElement('dialog');dlg.dir='rtl';dlg.style.cssText='width:min(92vw,520px);border:1px solid #c8d9d3;border-radius:16px;padding:20px';
- const title=text('h2','مشاركة رابط '+name);const field=document.createElement('input');field.readOnly=true;field.dir='ltr';field.style.width='100%';field.setAttribute('aria-label','رابط المتدرب');field.value=link();field.onclick=()=>field.select();
- dlg.append(title,field);check(dlg,'اختصار الرابط',false,v=>field.value=v?shareLink():link());
- const hint=text('p','');hint.setAttribute('role','status');
- action(dlg,'نسخ الرابط',async()=>{try{await navigator.clipboard.writeText(field.value);hint.textContent='تم نسخ الرابط'}catch{field.focus();field.select();hint.textContent='الرابط محدد، انسخه من المتصفح'}});
+ const key='wp-share:'+event+':'+type;
+ let previous={};try{previous=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
+ const title=text('h2','مشاركة رابط '+name);dlg.append(title);
+ const titleBox=text('label','العنوان الذي يظهر في واتساب');const editor=document.createElement('input');editor.maxLength=150;editor.value=previous.title||s.shareTitle||info.title;titleBox.append(editor);dlg.append(titleBox);
+ const field=document.createElement('input');field.readOnly=true;field.dir='ltr';field.style.width='100%';field.placeholder='يظهر الرابط هنا بعد نشر العنوان';field.onclick=()=>field.select();
+ const hint=text('p','');hint.setAttribute('role','status');let short=false;
+ function sync(){const ready=previous.title===editor.value.trim()&&previous.url;field.value=ready?previous.url+(short?'':'?workshop='+encodeURIComponent(previous.title)):'';copy.disabled=!ready}
+ editor.oninput=()=>{hint.textContent='';sync()};
+ action(dlg,'نشر عنوان المشاركة',async()=>{
+   const wanted=editor.value.trim();if(!wanted){hint.textContent='اكتب عنوان المشاركة';return}
+   editor.disabled=true;
+   try{const {data,error}=await db.functions.invoke('workshop-share',{body:{event,type,title:wanted}});
+    if(error){const details=await error.context?.json?.().catch(()=>null);throw Error(details?.error||error.message)}
+    const url=new URL(data.url);if(url.origin!==location.origin)throw Error('راجع رابط الموقع المنشور');
+    hint.textContent='جارٍ انتظار نشر صفحة العنوان على GitHub…';
+    let ready=false;for(let i=0;i<25;i++){const page=await fetch(url,{cache:'no-store'});if(page.ok&&new DOMParser().parseFromString(await page.text(),'text/html').querySelector('meta[property="og:title"]')?.content===wanted){ready=true;break}await new Promise(resolve=>setTimeout(resolve,3000))}
+    if(!ready)throw Error('GitHub ما زال ينشر الصفحة. اضغط نشر عنوان المشاركة بعد قليل.');
+    previous={title:wanted,url:url.href};s.shareTitle=wanted;localStorage.setItem(key,JSON.stringify(previous));hint.textContent='الرابط جاهز للمشاركة';sync()
+   }catch(e){hint.textContent=e.message}finally{editor.disabled=false}
+ });
+ dlg.append(field);check(dlg,'اختصار الرابط',false,v=>{short=v;sync()});
+ const copy=action(dlg,'نسخ الرابط',async()=>{try{await navigator.clipboard.writeText(field.value);hint.textContent='تم نسخ الرابط'}catch{field.focus();field.select();hint.textContent='الرابط محدد للنسخ'}});sync();
  action(dlg,'إغلاق',()=>dlg.close());dlg.append(hint);dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal()
 }
 function shareLink(){
@@ -196,4 +214,4 @@ if(r.status==='بانتظار الإرسال')action(a,'إعادة إرسال ا
 try{if(await rpc('wp_role')!=='admin')throw Error('سجّل الدخول من لوحة الإدارة');info=await rpc('wp_form',{ev:event,typ:type});s=info.spec||defaults(type);if(new URLSearchParams(location.search).has('resume')){const draft=JSON.parse(sessionStorage.getItem('wp-preview')||'null');if(draft?.event===event&&draft?.type===type)s=draft.s}
 if(!info.spec&&!new URLSearchParams(location.search).has('resume'))s.fields=[];
 if(!s.manualNext)s.manualNext=Object.fromEntries(Object.entries(s.pageNext||{}).filter(([,v])=>v).map(([k])=>[k,true]));
-open=!!info.open;cardOpen=info.cards;get('heading').textContent=name;get('sub').textContent=info.title;draw()}catch(e){get('notice').textContent=e.message}
+open=!!info.open;cardOpen=info.cards;get('heading').textContent=name;get('sub').textContent=info.title;if(new URLSearchParams(location.search).get('view')==='responses'){const box=text('section','');box.id='responses';root.replaceChildren(box);get('heading').textContent=type==='register'?'ردود التسجيل':'ردود التقييم';await responses()}else draw()}catch(e){get('notice').textContent=e.message}

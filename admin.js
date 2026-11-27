@@ -4,11 +4,38 @@ function inform(s){el('notice').textContent=s}
 function task(fn){return async e=>{e?.preventDefault();const btn=e?.submitter||e?.currentTarget;if(btn?.tagName==='BUTTON')btn.disabled=true;try{inform('');await fn(e)}catch(err){inform(err.message)}finally{if(btn?.tagName==='BUTTON')btn.disabled=false}}}
 function button(parent,label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=task(fn);parent.append(b)}
 function url(page,id){const u=new URL(page,location.href);u.searchParams.set('event',id);return u.href}
-async function load(){const items=await rpc('wp_events');el('events').replaceChildren();for(const event of items){const a=document.createElement('article'),h=document.createElement('h3');h.textContent=event.title;a.append(h,document.createTextNode(event.first_day+' — '+event.last_day+' · '+(event.active?'مفعّلة':'مسودة')),document.createElement('br'));
-if(!event.active)button(a,'تفعيل الورشة',async()=>{await rpc('wp_publish',{ev:event.id});await load()});
-else{button(a,'نسخ رابط البطاقات',async()=>{await navigator.clipboard.writeText(url('pass.html',event.id));inform('تم نسخ الرابط')});for(const [page,label] of [['kiosk.html','فتح كشك التحضير'],['pass.html','صفحة البطاقات']]){const link=document.createElement('a');link.className='btn';link.href=url(page,event.id);link.target='_blank';link.rel='noopener';link.textContent=label;a.append(link)}}
-for(const [kind,title] of [['register','التسجيل'],['evaluate','التقييم']]){const l=document.createElement('a');l.className='btn';l.href=url('builder.html',event.id)+'&type='+kind;l.textContent=kind==='register'?'إنشاء نموذج تسجيل':title+' والردود';a.append(l)}
-button(a,'المشاركون والتقرير',async()=>{selection=event.id;trainerPanel.open=false;trainerPanel.querySelector(".scroll").replaceChildren();trainerPanel.querySelector("input").value="";el('selected').textContent=event.title;el('details').hidden=false;el('report').replaceChildren();el('download').hidden=true;el('details').scrollIntoView();list.replaceChildren();summary.textContent='جارٍ تحميل المسجلين…';candidates.querySelector('input').value='';await refreshCandidates(event.id)});const bar=document.createElement('div');bar.className='toolbar';bar.append(...a.querySelectorAll('button,a.btn'));a.append(bar);el('events').append(a)}if(!items.length)el('events').textContent='لا توجد ورش بعد.'}
+const params=new URLSearchParams(location.search), view=params.get('view')||'create';
+function route(view,id){const u=new URL('index.html',location.href);u.searchParams.set('view',view);if(id)u.searchParams.set('event',id);return u.href}
+function navLink(parent,label,href){const a=document.createElement('a');a.className='btn';a.textContent=label;a.href=href;parent.append(a)}
+async function load(){
+ const items=await rpc('wp_events'),id=params.get('event'),event=items.find(e=>e.id===id);
+ const nav=el('navigation'),box=el('events');nav.replaceChildren();box.replaceChildren();el('newEvent').hidden=true;
+ if(view!=='create')navLink(nav,'الرئيسية',route('create'));
+ if(view!=='list')navLink(nav,'قائمة الورش',route('list'));
+ if(view!=='create')navLink(nav,'رجوع',view==='list'?route('create'):view==='workshop'||!event?route('list'):route('workshop',id));
+ el('workshopList').hidden=!['list','workshop'].includes(view);
+ el('editor').hidden=!['create','settings'].includes(view);el('details').hidden=true;
+ if(view==='create'){el('editor').querySelector('h2').textContent='إنشاء ورشة';return}
+ if(view==='list'){for(const e of items){const a=document.createElement('article');navLink(a,e.title,route('workshop',e.id));a.append(document.createTextNode(' '+e.first_day+' — '+e.last_day));box.append(a)}if(!items.length)box.textContent='لا توجد ورش بعد';return}
+ if(!event){location.replace(route('list'));return}
+ selection=id;document.querySelector('header h1').textContent=event.title;
+ if(view==='workshop'){el('workshopList').querySelector('h2').textContent='إدارة الورشة';box.className='toolbar';
+ for(const [v,label] of [['settings','إعدادات الورشة'],['participants','المتدربون'],['report','تقرير الحضور'],['trainers','المدربون']])navLink(box,label,route(v,id));
+ for(const [kind,label] of [['register','نموذج التسجيل'],['evaluate','نموذج التقييم']]){
+ const base=url('builder.html',id)+'&type='+kind;navLink(box,label,base);navLink(box,kind==='register'?'ردود التسجيل':'ردود التقييم',base+'&view=responses')}
+ if(event.active){navLink(box,'كشك التحضير',url('kiosk.html',id)+'&admin=1');navLink(box,'عرض البطاقة',url('pass.html',id)+'&admin=1');button(box,'نسخ رابط البطاقات',async()=>{await navigator.clipboard.writeText(url('pass.html',id));inform('تم نسخ الرابط')})}
+ else button(box,'تفعيل الورشة',async()=>{await rpc('wp_publish',{ev:id});await load()});return}
+ if(view==='settings'){el('editor').querySelector('h2').textContent='إعدادات الورشة';el('visibility').hidden=false;
+ for(const [key,col] of Object.entries({title:'title',first:'first_day',last:'last_day',opens:'opens',punctual:'punctual',closes:'closes',exit_start:'exit_start',exit_end:'exit_end',theme:'theme',accent:'accent'}))f[key].value=event[col]??'';
+ for(const key of ['checkout','early','active','cards_open'])f[key].checked=!!event[key];
+ el('excel').closest('label').hidden=true;el('ids').closest('.grid').hidden=true;preview();return}
+ const report=view==='report',participants=view==='participants';el('details').hidden=false;el('selected').textContent=report?'تقرير الحضور':participants?'المتدربون':'المدربون';
+ candidates.hidden=!participants;el('addition').hidden=!participants;trainerPanel.hidden=view!=='trainers';
+ el('refresh').hidden=!report;el('report').parentElement.hidden=!report;
+ if(participants)await refreshCandidates(id);
+ if(report)el('refresh').click();
+ if(view==='trainers'){trainerPanel.open=true;await showTrainers(id)}
+}
 async function enter(){if(await rpc('wp_role')!=='admin')throw Error('يلزم حساب مدير.');await load();el('login').hidden=true;el('desk').hidden=false}
 el('signin').onsubmit=task(async e=>{if(!db)throw Error('أكمل إعداد الاتصال في config.js');const v=new FormData(e.target);const {error}=await db.auth.signInWithPassword(Object.fromEntries(v));if(error)throw error;await enter()});
 el('logout').onclick=task(async()=>{await db.auth.signOut();location.reload()});
@@ -19,7 +46,8 @@ el('poster').onchange=task(async()=>{const file=el('poster').files[0];if(!file)r
 const colors=[...bins.keys()].sort((a,b)=>bins.get(b)-bins.get(a)).map(x=>x.split(',').map(Number));if(!colors.length){inform('يمكن اختيار اللونين يدويًا لهذا البروشور');return}const main=colors[0],accent=colors.find(c=>c.reduce((s,v,i)=>s+Math.abs(v-main[i]),0)>170)||[231,157,54];const hex=c=>'#'+c.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('');const scale=Math.min(1,96/(0.21*main[0]+0.72*main[1]+0.07*main[2]||1));f.theme.value=hex(main.map(x=>x*scale));f.accent.value=hex(accent);preview()});
 el('excel').onchange=task(async()=>{rows=[];el('count').textContent='';const file=el('excel').files[0];if(!file)return;const wb=XLSX.read(await file.arrayBuffer());const all=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''});const headers=all.shift()||[];for(const [id,regex] of [['ids',/هوية|السجل|national.?id/i],['names',/اسم|name/i]]){const s=el(id);s.replaceChildren();headers.forEach((v,i)=>s.add(new Option(v||'عمود '+(i+1),i)));s.selectedIndex=headers.findIndex(v=>regex.test(v))}rows=all.filter(r=>r.some(x=>String(x).trim()));el('count').textContent='عدد السجلات: '+rows.length});
 function digits(s){return String(s).trim().replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632)}
-form.onsubmit=task(async()=>{if(rows.length&&(el('ids').selectedIndex<0||el('names').selectedIndex<0))throw Error('اختر ملف الأسماء وعمودي الهوية والاسم');const seen=new Set();const roster=rows.map((r,i)=>{const id=digits(r[el('ids').value]),name=String(r[el('names').value]||'').trim();if(!/^\d{10}$/.test(id)||!name||seen.has(id))throw Error('تحقق من بيانات السجل '+(i+1)+' أو تكراره');seen.add(id);return{id,name}});const settings=Object.fromEntries(new FormData(form));settings.checkout=f.checkout.checked;settings.early=settings.checkout&&f.early.checked;if(settings.first>settings.last||settings.opens>settings.punctual||settings.punctual>settings.closes||(settings.checkout&&(settings.closes>settings.exit_start||settings.exit_start>settings.exit_end)))throw Error('راجع ترتيب التواريخ والأوقات');await rpc('wp_create',{settings,roster});rows=[];form.reset();el('count').textContent='';preview();el('editor').hidden=true;await load();inform('حُفظت الورشة. اضغط تفعيل الورشة لإتاحة البطاقات.')});
+form.onsubmit=task(async()=>{if(rows.length&&(el('ids').selectedIndex<0||el('names').selectedIndex<0))throw Error('اختر ملف الأسماء وعمودي الهوية والاسم');const seen=new Set();const roster=rows.map((r,i)=>{const id=digits(r[el('ids').value]),name=String(r[el('names').value]||'').trim();if(!/^\d{10}$/.test(id)||!name||seen.has(id))throw Error('تحقق من بيانات السجل '+(i+1)+' أو تكراره');seen.add(id);return{id,name}});const settings=Object.fromEntries(new FormData(form));settings.checkout=f.checkout.checked;settings.early=settings.checkout&&f.early.checked;if(settings.first>settings.last||settings.opens>settings.punctual||settings.punctual>settings.closes||(settings.checkout&&(settings.closes>settings.exit_start||settings.exit_start>settings.exit_end)))throw Error('راجع ترتيب التواريخ والأوقات');if(view==='settings'){settings.active=f.active.checked;settings.cards_open=f.cards_open.checked;await rpc('wp_edit_workshop',{event_key:selection,settings});document.querySelector('header h1').textContent=settings.title;inform('تم حفظ إعدادات الورشة');return}
+const id=await rpc('wp_create',{settings,roster});location.assign(route('workshop',id))});
 el('addition').onsubmit=task(async e=>{const data=Object.fromEntries(new FormData(e.target));await rpc('wp_add',{ev:selection,nid:digits(data.nid),fullname:data.fullname});e.target.reset();await refreshCandidates(selection);inform('تم اعتماد المشارك')});
 el('refresh').onclick=task(async()=>{const key=selection;const data=[];for(;;){const batch=await rpc('wp_report',{event_key:key,row_offset:data.length});data.push(...batch);if(batch.length<500)break;}if(key!==selection)return;reportRows=[['اليوم','رقم الهوية','الاسم','الحضور','الانصراف','حالة الحضور','حالة الانصراف'],...data.map(r=>[r.event_day,r.national_id,r.fullname,r.arrival_time||'',r.departure_time||'',!r.arrival_time?'غائب':r.arrived_late?'متأخر':'حاضر',r.departed_early?'مبكر':r.departure_time?'نظامي':''])];el('report').replaceChildren();reportRows.forEach(row=>{const tr=el('report').insertRow();row.forEach(v=>tr.insertCell().textContent=v)});el('download').hidden=false});
 el('download').onclick=task(()=>{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(reportRows),'الحضور');XLSX.writeFile(wb,'تقرير-'+el('selected').textContent+'.xlsx')});
@@ -67,14 +95,26 @@ const candidates=document.createElement('section');
 candidates.innerHTML='<h3>اعتماد المتدربين وإصدار البطاقات</h3><label>استيراد متدربين من Excel (الأعمدة: الاسم، رقم الهوية)<input type="file" accept=".xlsx,.xls,.csv"></label><div class="toolbar"></div><p role="status"></p><div class="scroll"></div>';
 el('addition').before(candidates);
 const list=candidates.querySelector('.scroll'), summary=candidates.querySelector('p'),actions=candidates.querySelector('.toolbar');
-let revision=0;
+let revision=0,lastRows=[];
+const selectedIds=new Set();
+const selectButton=document.createElement('button'),removeButton=document.createElement('button');
+actions.append(selectButton,removeButton);
+function selectionStatus(){
+ selectButton.textContent=lastRows.length&&selectedIds.size===lastRows.length?'إلغاء التحديد':'تحديد الكل';
+ removeButton.textContent='حذف المحدد ('+selectedIds.size+')';removeButton.disabled=!selectedIds.size
+}
+selectButton.onclick=()=>{const all=lastRows.length===selectedIds.size;selectedIds.clear();if(!all)lastRows.forEach(r=>selectedIds.add(r.id));list.querySelectorAll('input[type=checkbox]').forEach(c=>c.checked=!all);selectionStatus()};
+removeButton.onclick=task(async()=>{const ids=[...selectedIds];if(!ids.length||!confirm('حذف '+ids.length+' متدرب من هذه الورشة وإلغاء بطاقاتهم وحذف سجل حضورهم وانصرافهم؟ ستبقى الردود الأصلية محفوظة.'))return;
+ const n=await rpc('wp_remove_participants',{event_key:selection,identities:ids});ids.forEach(id=>selectedIds.delete(id));await refreshCandidates(selection);inform('عدد المتدربين المحذوفين '+n)});
+selectionStatus();
 async function refreshCandidates(key){
  const version=++revision, rows=[];
  for(;;){const batch=await rpc('wp_candidates',{event_key:key,after_id:rows.at(-1)?.id||''});rows.push(...batch);if(batch.length<500)break}
  if(selection!==key||version!==revision)return;
  const table=document.createElement('table');
- const header=table.insertRow();for(const label of ['الاسم','الهوية','البطاقة'])header.insertCell().textContent=label;
- for(const row of rows){const tr=table.insertRow();tr.insertCell().textContent=row.name;tr.insertCell().textContent=row.id;const cell=tr.insertCell();
+ lastRows=rows;const present=new Set(rows.map(r=>r.id));for(const id of selectedIds)if(!present.has(id))selectedIds.delete(id);selectionStatus();
+ const header=table.insertRow();for(const label of ['تحديد','الاسم','الهوية','البطاقة'])header.insertCell().textContent=label;
+ for(const row of rows){const tr=table.insertRow();const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','تحديد '+row.name);check.checked=selectedIds.has(row.id);check.onchange=()=>{if(check.checked)selectedIds.add(row.id);else selectedIds.delete(row.id);selectionStatus()};tr.insertCell().append(check);tr.insertCell().textContent=row.name;tr.insertCell().textContent=row.id;const cell=tr.insertCell();
  if(row.approved)cell.textContent='معتمد';else button(cell,'اعتماد',async()=>{await rpc('wp_approve',{event_key:key,identity_no:row.id});await refreshCandidates(key)})}
  list.replaceChildren(table);summary.textContent='عدد المتدربين '+rows.length+' · بانتظار الاعتماد '+rows.filter(r=>!r.approved).length;
 }
@@ -90,6 +130,6 @@ button(actions,'استيراد من Excel',async()=>{
 });
 let polling=false;
 setInterval(async()=>{
- if(polling||document.hidden||!selection||el('details').hidden||el('desk').hidden)return;
+ if(view!=='participants'||polling||document.hidden||!selection||el('details').hidden||el('desk').hidden)return;
  polling=true;try{await refreshCandidates(selection)}catch(e){summary.textContent=e.message}finally{polling=false}
 },15000);
