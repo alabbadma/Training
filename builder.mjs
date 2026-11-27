@@ -1,7 +1,19 @@
+import {readSheet,optionList,questionList,importBox} from './excel-tools.mjs';
 import {kinds,defaults,checkSpec} from './form-core.mjs';
 import {get,event,type,text,control,check,action,edge} from './forms-ui.mjs';
 let s,info,open,cardOpen;const root=get('app'),opts=a=>a.map(x=>[x,x]),name=type==='evaluate'?'تقييم البرنامج':'التسجيل في الورشة';
-function draw(){root.replaceChildren();const settings=text('section','');root.append(settings);check(settings,'استقبال الردود',open,v=>open=v);check(settings,'إتاحة استخراج البطاقات لهذه الورشة',cardOpen,v=>cardOpen=v);
+let focusQuestion='',optionPage=new Map();
+function tiles(parent,current,select){
+ const icons=['T','¶','#','@','◉','☑','▾','★','👍','♥','↥'];
+ const grid=text('div','');grid.className='type-grid';parent.append(grid);
+ Object.entries(kinds).forEach(([key,label],i)=>{const b=action(grid,'',()=>select(key));b.setAttribute('aria-pressed',String(key===current));b.append(text('span',icons[i]),text('small',label))});
+}
+function templateLink(parent,file,title){const link=text('a',title);link.href=file;link.download=file;parent.append(link)}
+function draw(){
+ const scroll=window.scrollY;
+ const near=[...root.querySelectorAll('[data-question]')].find(n=>n.getBoundingClientRect().bottom>0);
+ const previous=near&&[near.dataset.question,near.getBoundingClientRect().top];
+ root.replaceChildren();const settings=text('section','');root.append(settings);check(settings,'استقبال الردود',open,v=>open=v);check(settings,'إتاحة استخراج البطاقات لهذه الورشة',cardOpen,v=>cardOpen=v);
 check(settings,'ربط التقييم بالمشارك عبر الهوية',s.linked,v=>{s.linked=v;if(type==='evaluate'&&!v)s.fields.forEach(q=>{if(q.bind==='nid')delete q.bind});draw()});if(type==='register')settings.lastChild.remove();
 control(settings,'نطاق البريد المسموح (اتركه فارغًا للتسجيل العام)',s.domain,v=>s.domain=v.trim().toLowerCase().replace(/^@/,''));control(settings,'رسالة نجاح الإرسال',s.message,v=>s.message=v);
 check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()});if(s.mail){
@@ -62,19 +74,33 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
    const box=text('section','');root.append(box);
    control(box,s.privatePages?.[p]?'اسم المسار الخاص':'عنوان الصفحة',title,v=>{s.pages[p]=v;draw()});
    for(const q of s.fields.filter(q=>q.page===p)){
-     const card=text('article','');box.append(card);
+     const card=text('article','');card.dataset.question=q.id;box.append(card);card.append(text('strong','السؤال '+(s.fields.indexOf(q)+1)));
      const head=text('div','');head.className='question-head';card.append(head);
      control(head,'السؤال',q.label,v=>q.label=v);
-     control(head,'نوع الإجابة',q.kind,v=>{configure(q,v);draw()},Object.entries(kinds));
+     const types=text('details','');types.append(text('summary','نوع الإجابة · '+kinds[q.kind]));head.append(types);tiles(types,q.kind,v=>{configure(q,v);focusQuestion=q.id;draw()});
      const more=text('details','');more.append(text('summary','المزيد'));
      const dests=pageDestinations(p);
      if(['multi','select','radio'].includes(q.kind)){
-       for(const [i,value] of q.options.entries()){
+       if(q.kind==='select'){
+ importBox(card,'استيراد خيارات من Excel',async(sheet,panel)=>{
+ const columns=sheet.headers.map((h,i)=>[String(i),h||'عمود '+(i+1)]);
+ let name=0,val=-1,caption='القيمة المرتبطة';
+ control(panel,'عمود الاسم',0,v=>name=+v,columns);
+ control(panel,'عمود القيمة المرتبطة',-1,v=>val=+v,[['-1','بدون ربط'],...columns]);
+ control(panel,'عنوان القيمة الظاهر للمسجل',caption,v=>caption=v.trim()||'القيمة المرتبطة');
+ action(panel,'استيراد القائمة',()=>{if(name===val)throw Error('اختر عمودين مختلفين');const imported=optionList(sheet.rows,name,val);
+ if(q.options.length&&!confirm('استبدال خيارات هذا السؤال بالقائمة المستوردة؟'))return;
+ Object.assign(q,imported,{pairLabel:caption});q.routes=(q.routes||[]).filter(r=>q.options.includes(r.value));if(!q.options.includes(q.routeValue))delete q.routeValue;optionPage.set(q.id,0);focusQuestion=q.id;draw()});
+ });templateLink(card,'Options.xlsx','قالب الخيارات المرتبطة');}
+ const start=Math.min(optionPage.get(q.id)||0,Math.max(0,Math.floor((q.options.length-1)/20)*20));
+ if(q.options.length>20){card.append(text('small','عرض '+(start+1)+'–'+Math.min(start+20,q.options.length)+' من '+q.options.length));
+ for(const [n,l] of [[start-20,'السابق'],[start+20,'التالي']])if(n>=0&&n<q.options.length)action(card,l,()=>{optionPage.set(q.id,n);focusQuestion=q.id;draw()})}
+ for(const [i,value] of [...q.options.entries()].slice(start,start+20)){
          const row=text('div','');row.className='option-line';card.append(row);
          row.append(text('span',q.kind==='multi'?'☐':q.kind==='radio'?'◯':'▾'));
          control(row,'الخيار '+(i+1),value,val=>{
            const next=val.trim();if(!next||q.options.includes(next)&&next!==value){draw();return}
-           q.options[i]=next;
+           q.options[i]=next;if(q.pairs)for(const pair of q.pairs)if(pair[0]===value)pair[0]=next;
            for(const r of q.routes||[])if(r.value===value)r.value=next;
            if(q.routeValue===value)q.routeValue=next;
            for(const child of s.fields)if(child.when===q.id&&child.equals===value)child.equals=next;
@@ -87,7 +113,7 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
            q.routes=(q.routes||[]).filter(r=>r.value!==value);
            if(target)q.routes.push({value,target});draw()
          },[...dests,['new','＋ إنشاء مسار خاص لهذه الإجابة']]);
-         action(row,'حذف الخيار',()=>{q.options.splice(i,1);q.routes=(q.routes||[]).filter(r=>r.value!==value);if(q.routeValue===value)delete q.routeValue;draw()});
+         action(row,'حذف الخيار',()=>{q.options.splice(i,1);if(q.pairs)q.pairs=q.pairs.filter(pair=>pair[0]!==value);q.routes=(q.routes||[]).filter(r=>r.value!==value);if(q.routeValue===value)delete q.routeValue;draw()});
        }
        action(card,'＋ خيار',()=>{let n=q.options.length+1;while(q.options.includes('خيار '+n))n++;q.options.push('خيار '+n);draw()});
      }else{
@@ -108,14 +134,20 @@ check(settings,'إرسال تأكيد بالبريد',s.mail,v=>{s.mail=v;draw()
      action(more,'حذف السؤال',()=>{s.fields=s.fields.filter(x=>x!==q);draw()})
    }
    const addLabel=s.privatePages?.[p]?'إضافة سؤال مسار':'إضافة سؤال';
-   control(box,addLabel,'',kind=>{if(!kind)return;const q={id:'q'+crypto.randomUUID().slice(0,8),label:'سؤال جديد',page:p,kind,required:!!s.requireNew};configure(q,kind);s.fields.push(q);s.fields.sort((a,b)=>a.page-b.page);draw()},[['','＋ اختر نوع الإجابة'],...Object.entries(kinds)]);
+   const addTypes=text('details','');addTypes.append(text('summary','＋ '+addLabel));box.append(addTypes);tiles(addTypes,'',kind=>{if(!kind)return;const q={id:'q'+crypto.randomUUID().slice(0,8),label:'سؤال جديد',page:p,kind,required:!!s.requireNew};configure(q,kind);focusQuestion=q.id;s.fields.push(q);s.fields.sort((a,b)=>a.page-b.page);draw()});
+   importBox(box,'استيراد أسئلة لهذه الصفحة من Excel',async(sheet,panel)=>{const batch=questionList(sheet,p);panel.append(text('p',batch.length+' سؤال'));action(panel,'إضافة الأسئلة',()=>{s.fields.push(...batch);s.fields.sort((a,b)=>a.page-b.page);focusQuestion=batch[0]?.id;draw()})});
+   templateLink(box,'Questions.xlsx','تحميل قالب الأسئلة');
    if(!s.privatePages?.[p])control(box,'بعد نهاية الصفحة',s.manualNext?.[p]?s.pageNext[p]:'',v=>{(s.manualNext??={})[p]=!!v;(s.pageNext??={})[p]=v;updateFlow();draw()},pageDestinations(p));
  }
  const tools=text('section','');tools.className='toolbar';root.append(tools);action(tools,'＋ صفحة عامة',()=>addPage(false));action(tools,'＋ مسار خاص',()=>addPage(true));
 action(tools,'حفظ النموذج والإعدادات',async()=>{if(needed.some(key=>!s.fields.some(q=>q.bind===key))){mapping.open=true;mapping.scrollIntoView();throw Error('حدّد الأسئلة من قسم ربط بيانات البطاقة والبريد')}checkSpec(s,type);await rpc('wp_saveform',{ev:event,typ:type,spec:s,opened:open});await rpc('wp_cardswitch',{ev:event,enabled:cardOpen});get('notice').textContent='تم الحفظ'});
 action(tools,'معاينة التصميم',()=>{sessionStorage.setItem('wp-preview',JSON.stringify({s,info,event,type}));location.href=link()+'&preview=1'});
 action(tools,'نسخ رابط النموذج',async()=>{await navigator.clipboard.writeText(link());get('notice').textContent='تم نسخ الرابط'});action(tools,'تحميل QR باسم الورشة',qr);action(tools,'عرض الردود والتصدير',responses);
-const out=text('section','');out.id='responses';out.hidden=true;root.append(out);const home=text('a','العودة للورش');home.href='index.html';root.append(home)}
+const out=text('section','');out.id='responses';out.hidden=true;root.append(out);const home=text('a','العودة للورش');home.href='index.html';root.append(home);
+ if(focusQuestion){const n=document.querySelector('[data-question="'+CSS.escape(focusQuestion)+'"]');focusQuestion='';n?.scrollIntoView({block:'nearest'})}
+ else if(previous){const n=document.querySelector('[data-question="'+CSS.escape(previous[0])+'"]');if(n)window.scrollBy(0,n.getBoundingClientRect().top-previous[1]);else window.scrollTo(0,scroll)}
+ else window.scrollTo(0,scroll);
+}
 function link(){const u=new URL('form.html',location.href);u.searchParams.set('event',event);u.searchParams.set('type',type);return u.href}
 function qr(){const c=document.createElement('canvas');c.width=640;c.height=770;const g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,640,770);g.textAlign='center';g.direction='rtl';g.fillStyle=info.theme;g.font='bold 32px Tahoma';g.fillText(info.title,320,55,600);g.font='24px Tahoma';g.fillText(name,320,110);const qr=new (require('./index'))(-1,0);qr.addData(link());qr.make();const n=qr.getModuleCount(),step=Math.floor(540/(n+8));g.fillStyle='black';for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(qr.isDark(r,k))g.fillRect(Math.floor((640-n*step)/2)+k*step,180+r*step,step,step);const a=document.createElement('a');a.href=c.toDataURL();a.download=name+'-'+info.title+'.png';a.click()}
 async function responses(){const data=[];for(;;){const batch=await rpc('wp_responses',{event_key:event,kind:type,skip_rows:data.length});data.push(...batch);if(batch.length<100)break}

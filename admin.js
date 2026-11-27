@@ -8,7 +8,7 @@ async function load(){const items=await rpc('wp_events');el('events').replaceChi
 if(!event.active)button(a,'تفعيل الورشة',async()=>{await rpc('wp_publish',{ev:event.id});await load()});
 else{button(a,'نسخ رابط البطاقات',async()=>{await navigator.clipboard.writeText(url('pass.html',event.id));inform('تم نسخ الرابط')});for(const [page,label] of [['kiosk.html','فتح كشك التحضير'],['pass.html','صفحة البطاقات']]){const link=document.createElement('a');link.className='btn';link.href=url(page,event.id);link.target='_blank';link.rel='noopener';link.textContent=label;a.append(link)}}
 for(const [kind,title] of [['register','التسجيل'],['evaluate','التقييم']]){const l=document.createElement('a');l.className='btn';l.href=url('builder.html',event.id)+'&type='+kind;l.textContent=kind==='register'?'إنشاء نموذج تسجيل':title+' والردود';a.append(l)}
-button(a,'المشاركون والتقرير',()=>{selection=event.id;el('selected').textContent=event.title;el('details').hidden=false;el('report').replaceChildren();el('download').hidden=true;el('details').scrollIntoView()});const bar=document.createElement('div');bar.className='toolbar';bar.append(...a.querySelectorAll('button,a.btn'));a.append(bar);el('events').append(a)}if(!items.length)el('events').textContent='لا توجد ورش بعد.'}
+button(a,'المشاركون والتقرير',()=>{selection=event.id;trainerPanel.open=false;trainerPanel.querySelector(".scroll").replaceChildren();trainerPanel.querySelector("input").value="";el('selected').textContent=event.title;el('details').hidden=false;el('report').replaceChildren();el('download').hidden=true;el('details').scrollIntoView()});const bar=document.createElement('div');bar.className='toolbar';bar.append(...a.querySelectorAll('button,a.btn'));a.append(bar);el('events').append(a)}if(!items.length)el('events').textContent='لا توجد ورش بعد.'}
 async function enter(){if(await rpc('wp_role')!=='admin')throw Error('يلزم حساب مدير.');await load();el('login').hidden=true;el('desk').hidden=false}
 el('signin').onsubmit=task(async e=>{if(!db)throw Error('أكمل إعداد الاتصال في config.js');const v=new FormData(e.target);const {error}=await db.auth.signInWithPassword(Object.fromEntries(v));if(error)throw error;await enter()});
 el('logout').onclick=task(async()=>{await db.auth.signOut();location.reload()});
@@ -42,3 +42,23 @@ function showRecovery(){
  if(data.session)await enter();
  else if(new URLSearchParams(location.search).get('password')==='updated')inform('تم تحديث كلمة المرور. يمكنك تسجيل الدخول الآن.')
 }catch(e){inform(e.message)}})();
+
+const trainerPanel=document.createElement('details');
+trainerPanel.innerHTML='<summary>مدربو الورشة</summary><a href="Trainers.xlsx" download>تحميل قالب المدربين</a><label>ملف المدربين<input type="file" accept=".xlsx,.xls,.csv"></label><button type="button">استيراد المدربين</button><button type="button">عرض مدربي الورشة</button><div class="scroll"></div>';
+el('details').append(trainerPanel);
+async function showTrainers(key){
+ const rows=[];for(;;){const page=await rpc('wp_trainers',{event_key:key,skip_rows:rows.length});rows.push(...page);if(page.length<500)break}
+ if(key!==selection)return;
+ const table=document.createElement('table');for(const values of [['المدرب','الهوية','البريد','الجوال'],...rows.map(r=>[r.full_name,r.identity_no,r.email,r.mobile])]){const tr=table.insertRow();for(const value of values)tr.insertCell().textContent=value}
+ trainerPanel.querySelector('.scroll').replaceChildren(table);
+}
+trainerPanel.querySelectorAll('button')[1].onclick=task(()=>showTrainers(selection));
+trainerPanel.querySelector('button').onclick=task(async()=>{
+ const key=selection,file=trainerPanel.querySelector('input').files[0];if(!file)throw Error('اختر ملف المدربين');
+ const {readSheet}=await import('./excel-tools.mjs');const {headers,rows}=await readSheet(file);
+ const cols=['اسم المدرب','رقم الهوية','البريد الإلكتروني','رقم الجوال'].map(x=>headers.indexOf(x));
+ if(cols[0]<0||cols[1]<0)throw Error('يلزم عمود اسم المدرب وعمود رقم الهوية');
+ const seen=new Set(),roster=rows.map((r,i)=>{const [name,idRaw,email,mobile]=cols.map(c=>String(r[c]??'').trim());const id=digits(idRaw);
+ if(!name||!/^\d{10}$/.test(id)||seen.has(id))throw Error('راجع صف المدربين '+(i+2));seen.add(id);return{name,id,email,mobile}});
+ const count=await rpc('wp_import_trainers',{event_key:key,roster});if(key===selection){await showTrainers(key);inform('تم حفظ '+count+' من المدربين')}
+});

@@ -18,6 +18,7 @@ export function walk(s,answers,check=false){
      if(typeof v==='string')v=v.trim();
      if(check)validate(q,v);
      if(v!==undefined)out[q.id]=v;
+     if(q.kind==='select'&&q.pairs?.length&&v){const pair=q.pairs.find(x=>x[0]===v);if(pair)out[q.id+'__linked']=String(pair[1])}
      const values=Array.isArray(v)?v:[v];
      const rule=(q.routes||[]).find(r=>values.includes(r.value));
      const answered=v!=null&&v!==''&&(!Array.isArray(v)||v.length>0);
