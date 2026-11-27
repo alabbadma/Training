@@ -1,29 +1,289 @@
-const el=id=>document.getElementById(id),eventKey=new URLSearchParams(location.search).get('event');
-let reader,locked=false,starting=false,facing='environment',audio;
-function board(kind,title,detail=''){el('camera').hidden=true;const b=el('board');b.hidden=false;b.className=kind;b.offsetWidth;b.classList.add('flash');b.querySelector('strong').textContent=title;b.querySelector('span').textContent=detail}
-function tone(kind){
- if(!audio)return;
- const notes=kind==='green'?[[523,.12],[659,.13],[784,.32]]:kind==='orange'?[[494,.19],[392,.29]]:[[262,.20],[196,.20],[147,.38]];
- let at=audio.currentTime+.01;
- for(const [hz,duration] of notes){const osc=audio.createOscillator(),gain=audio.createGain();osc.type=kind==='red'?'triangle':'sine';osc.frequency.value=hz;
- gain.gain.setValueAtTime(.001,at);gain.gain.exponentialRampToValueAtTime(.13,at+.018);gain.gain.exponentialRampToValueAtTime(.001,at+duration);
- osc.connect(gain);gain.connect(audio.destination);osc.start(at);osc.stop(at+duration);at+=duration+.035}
-}
-async function stop(){if(reader?.isScanning)await reader.stop()}
-async function result(code){if(locked)return;locked=true;
-try{reader.pause(true);board('blue','جارٍ التحقق من البطاقة');let r=await rpc('wp_scan',{event_key:eventKey,code,approve:false});
-if(r.confirm){if(confirm('اعتماد الانصراف المبكر لـ '+r.name+'؟'))r=await rpc('wp_scan',{event_key:eventKey,code,approve:true});else r={kind:'orange',message:'تم إلغاء الانصراف المبكر',name:r.name}}
-board(r.kind,r.message,[r.name,r.time].filter(Boolean).join(' · '));tone(r.kind)}
-catch(e){board('red','تعذّر تأكيد التسجيل',e.message);tone('red')}finally{locked=false;el('scan').disabled=false}}
-async function start(){if(locked||starting)return;starting=true;el('scan').disabled=true;
-try{const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){audio??=new Audio();audio.resume().catch(()=>{})}if(reader?.getState()===3){el('board').hidden=true;el('camera').hidden=false;reader.resume();return}await stop();el('board').hidden=true;el('camera').hidden=false;reader??=new Html5Qrcode('camera',{formatsToSupport:[Html5QrcodeSupportedFormats.QR_CODE],verbose:false});
-const open=()=>reader.start({facingMode:facing},{fps:24,videoConstraints:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}}},result,()=>{});try{await open()}catch{facing=facing==='user'?'environment':'user';await open()}}
-catch(e){board('red','تعذّر تشغيل الكاميرا','اسمح باستخدام الكاميرا ثم اضغط مسح جديد');el('scan').disabled=false}finally{starting=false}}
-el('scan').onclick=start;el('flip').onclick=async()=>{if(locked||starting)return;facing=facing==='user'?'environment':'user';await stop();await start()};
-async function enter(){if(!['admin','scanner'].includes(await rpc('wp_role')))throw Error('يلزم حساب مشرف معتمد');const ev=await rpc('wp_info',{ev:eventKey});if(!ev)throw Error('الورشة غير مفعلة');el('title').textContent=document.title=ev.title;el('title').style.color=ev.theme;el('auth').hidden=true;el('station').hidden=false;el('exit').hidden=false;el('notice').textContent=''}
-el('signin').onsubmit=async e=>{e.preventDefault();try{if(!db)throw Error('أكمل إعداد الاتصال');const {error}=await db.auth.signInWithPassword(Object.fromEntries(new FormData(e.target)));if(error)throw error;await enter()}catch(err){el('notice').textContent=err.message}};
-el('exit').onclick=async()=>{await stop();await db.auth.signOut();location.reload()};
-(async()=>{try{if(!db)throw Error('أكمل إعداد الاتصال في config.js');if((await db.auth.getSession()).data.session)await enter()}catch(e){el('notice').textContent=e.message}})();
+const el = id => document.getElementById(id);
+const eventKey = new URLSearchParams(location.search).get('event');
 
-function clock(){const now=new Date();el('day').textContent=now.toLocaleDateString('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh'});el('clock').textContent=now.toLocaleTimeString('ar-SA-u-nu-latn',{timeZone:'Asia/Riyadh'});}
-clock();setInterval(clock,1000);
+let reader;
+let running = false;
+let opening = false;
+let accepting = false;
+let checking = false;
+let facing = 'environment';
+let audio;
+
+const style = document.createElement('style');
+style.textContent = `
+  #station .stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: #102529;
+    isolation: isolate;
+  }
+
+  #station .stage #camera,
+  #station .stage #board {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    box-sizing: border-box;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: inherit;
+    overflow: hidden;
+  }
+
+  #station .stage #camera video {
+    position: absolute !important;
+    inset: 0 !important;
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    object-fit: cover !important;
+    object-position: center;
+    margin: 0 !important;
+  }
+
+  #station .stage #board {
+    z-index: 2;
+    padding: 12px !important;
+    color: white;
+    pointer-events: none;
+  }
+
+  #station .stage #board[hidden] {
+    display: none !important;
+  }
+`;
+document.head.append(style);
+
+function showBoard(kind, title, detail = '') {
+  const board = el('board');
+  board.hidden = false;
+  board.className = kind;
+  board.querySelector('strong').textContent = title;
+  board.querySelector('span').textContent = detail;
+
+  if (kind !== 'blue') {
+    void board.offsetWidth;
+    board.classList.add('flash');
+  }
+}
+
+function enableAudio() {
+  try {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) return;
+    audio ??= new Audio();
+    audio.resume().catch(() => {});
+  } catch {
+    // يستمر القارئ إذا تعذّر تشغيل الصوت.
+  }
+}
+
+function playTone(kind) {
+  if (!audio || audio.state !== 'running') return;
+
+  const notes = {
+    green: [[523, 0.12], [659, 0.13], [784, 0.32]],
+    orange: [[494, 0.19], [392, 0.29]],
+    red: [[262, 0.20], [196, 0.20], [147, 0.38]]
+  };
+
+  let at = audio.currentTime + 0.01;
+  for (const [frequency, duration] of notes[kind] || []) {
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+
+    oscillator.type = kind === 'red' ? 'triangle' : 'sine';
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.001, at);
+    gain.gain.exponentialRampToValueAtTime(0.13, at + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + duration);
+    oscillator.connect(gain);
+    gain.connect(audio.destination);
+    oscillator.start(at);
+    oscillator.stop(at + duration);
+    at += duration + 0.035;
+  }
+}
+
+function setButtons() {
+  el('scan').disabled = opening || checking || accepting;
+  el('flip').disabled = opening || checking;
+}
+
+async function onDecoded(value) {
+  if (!accepting || checking || !value) return;
+
+  // نقفل استقبال القراءات فورًا حتى تُحتسب البطاقة مرة واحدة.
+  accepting = false;
+  checking = true;
+  setButtons();
+  showBoard('blue', 'تمت قراءة البطاقة', 'جارٍ التحقق…');
+
+  try {
+    const args = { event_key: eventKey, code: value, approve: false };
+    let result = await rpc('wp_scan', args);
+
+    if (result.confirm) {
+      if (confirm('اعتماد الانصراف المبكر لـ ' + result.name + '؟')) {
+        result = await rpc('wp_scan', { ...args, approve: true });
+      } else {
+        result = {
+          kind: 'orange',
+          message: 'تم إلغاء الانصراف المبكر',
+          name: result.name
+        };
+      }
+    }
+
+    const detail = [result.name, result.time].filter(Boolean).join(' · ');
+    showBoard(result.kind, result.message, detail);
+    playTone(result.kind);
+  } catch (error) {
+    showBoard('red', 'تمت القراءة وتعذّر تأكيد التسجيل', error.message);
+    playTone('red');
+  } finally {
+    checking = false;
+    setButtons();
+  }
+}
+
+async function stopCamera() {
+  accepting = false;
+  if (reader && running) {
+    await reader.stop();
+    running = false;
+  }
+}
+
+async function openCamera(switchCamera = false) {
+  if (opening || checking) return;
+  opening = true;
+  accepting = false;
+  setButtons();
+  enableAudio();
+
+  try {
+    if (switchCamera) {
+      await stopCamera();
+      facing = facing === 'environment' ? 'user' : 'environment';
+    }
+
+    // يظل عنصر الفيديو بكامل حجمه حتى حين تغطيه سبورة النتيجة.
+    el('camera').hidden = false;
+    el('board').hidden = true;
+
+    if (!running) {
+      reader ??= new Html5Qrcode('camera', {
+        formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+        verbose: false
+      });
+
+      const options = { fps: 18 };
+      const decode = value => { void onDecoded(value); };
+      const noCodeInFrame = () => {};
+
+      try {
+        await reader.start(
+          { facingMode: facing }, options, decode, noCodeInFrame
+        );
+      } catch (firstError) {
+        // بعض كاميرات اللابتوب لا تعرّف اتجاهًا أماميًا أو خلفيًا.
+        const cameras = await Html5Qrcode.getCameras();
+        if (!cameras.length) throw firstError;
+        const camera = facing === 'environment'
+          ? cameras[cameras.length - 1]
+          : cameras[0];
+        await reader.start(camera.id, options, decode, noCodeInFrame);
+      }
+
+      running = true;
+    }
+
+    accepting = true;
+  } catch (error) {
+    const detail = error?.message || String(error);
+    showBoard('red', 'تعذّر تشغيل الكاميرا', detail);
+  } finally {
+    opening = false;
+    setButtons();
+  }
+}
+
+el('scan').onclick = () => openCamera();
+el('flip').onclick = () => openCamera(true);
+
+async function enter() {
+  const role = await rpc('wp_role');
+  if (!['admin', 'scanner'].includes(role)) {
+    throw Error('يلزم حساب مشرف معتمد');
+  }
+
+  const workshop = await rpc('wp_info', { ev: eventKey });
+  if (!workshop) throw Error('الورشة غير مفعّلة');
+
+  document.title = workshop.title;
+  el('title').textContent = workshop.title;
+  el('title').style.color = workshop.theme;
+  el('auth').hidden = true;
+  el('station').hidden = false;
+  el('exit').hidden = false;
+  el('notice').textContent = '';
+  showBoard('blue', 'جاهز لمسح بطاقة جديدة');
+  setButtons();
+}
+
+el('signin').onsubmit = async event => {
+  event.preventDefault();
+  try {
+    if (!db) throw Error('أكمل إعداد الاتصال');
+    const credentials = Object.fromEntries(new FormData(event.target));
+    const { error } = await db.auth.signInWithPassword(credentials);
+    if (error) throw error;
+    await enter();
+  } catch (error) {
+    el('notice').textContent = error.message;
+  }
+};
+
+el('exit').onclick = async () => {
+  try {
+    await stopCamera();
+    const { error } = await db.auth.signOut();
+    if (error) throw error;
+    location.reload();
+  } catch (error) {
+    el('notice').textContent = error.message;
+  }
+};
+
+function clock() {
+  const now = new Date();
+  const options = { timeZone: 'Asia/Riyadh' };
+  el('day').textContent = now.toLocaleDateString(
+    'ar-SA-u-ca-gregory-nu-latn', options
+  );
+  el('clock').textContent = now.toLocaleTimeString(
+    'ar-SA-u-nu-latn', options
+  );
+}
+
+clock();
+setInterval(clock, 1000);
+
+(async () => {
+  try {
+    if (!db) throw Error('أكمل إعداد الاتصال في config.js');
+    const { data, error } = await db.auth.getSession();
+    if (error) throw error;
+    if (data.session) await enter();
+  } catch (error) {
+    el('notice').textContent = error.message;
+  }
+})();
