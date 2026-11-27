@@ -23,4 +23,22 @@ form.onsubmit=task(async()=>{if(rows.length&&(el('ids').selectedIndex<0||el('nam
 el('addition').onsubmit=task(async e=>{const data=Object.fromEntries(new FormData(e.target));await rpc('wp_add',{ev:selection,nid:digits(data.nid),fullname:data.fullname});e.target.reset();inform('تمت إضافة المشارك')});
 el('refresh').onclick=task(async()=>{const key=selection;const data=[];for(;;){const batch=await rpc('wp_report',{event_key:key,row_offset:data.length});data.push(...batch);if(batch.length<500)break;}if(key!==selection)return;reportRows=[['اليوم','رقم الهوية','الاسم','الحضور','الانصراف','حالة الحضور','حالة الانصراف'],...data.map(r=>[r.event_day,r.national_id,r.fullname,r.arrival_time||'',r.departure_time||'',!r.arrival_time?'غائب':r.arrived_late?'متأخر':'حاضر',r.departed_early?'مبكر':r.departure_time?'نظامي':''])];el('report').replaceChildren();reportRows.forEach(row=>{const tr=el('report').insertRow();row.forEach(v=>tr.insertCell().textContent=v)});el('download').hidden=false});
 el('download').onclick=task(()=>{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(reportRows),'الحضور');XLSX.writeFile(wb,'تقرير-'+el('selected').textContent+'.xlsx')});
-(async()=>{try{if(!db)throw Error('أكمل إعداد الاتصال في config.js');if((await db.auth.getSession()).data.session)await enter()}catch(e){inform(e.message)}})();
+let recovering=new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
+function showRecovery(){
+ recovering=true;
+ if(el('resetPassword'))return;
+ el('desk').hidden=true;el('login').hidden=false;el('signin').hidden=true;
+ el('login').querySelector('h2').textContent='تعيين كلمة مرور جديدة';
+ const reset=document.createElement('form');reset.id='resetPassword';
+ function field(label){const l=document.createElement('label'),i=document.createElement('input');l.textContent=label;i.type='password';i.required=true;i.minLength=8;i.autocomplete='new-password';l.append(i);reset.append(l);return i}
+ const password=field('كلمة المرور الجديدة (8 خانات على الأقل)'),confirm=field('تأكيد كلمة المرور');const save=document.createElement('button');save.textContent='حفظ كلمة المرور';reset.append(save);el('login').append(reset);
+ reset.onsubmit=task(async()=>{if(password.value!==confirm.value)throw Error('كلمتا المرور غير متطابقتين');const {error}=await db.auth.updateUser({password:password.value});if(error)throw error;await db.auth.signOut({scope:'local'});location.replace(location.pathname+'?password=updated')});
+}
+(async()=>{try{if(!db)throw Error('أكمل إعداد الاتصال في config.js');
+ db.auth.onAuthStateChange(event=>{if(event==='PASSWORD_RECOVERY')showRecovery()});
+ const {data,error}=await db.auth.getSession();if(error)throw error;
+ if(recovering&&data.session){showRecovery();return}
+ if(recovering){inform('تعذر فتح جلسة الاستعادة. اطلب رابطًا جديدًا.');return}
+ if(data.session)await enter();
+ else if(new URLSearchParams(location.search).get('password')==='updated')inform('تم تحديث كلمة المرور. يمكنك تسجيل الدخول الآن.')
+}catch(e){inform(e.message)}})();
