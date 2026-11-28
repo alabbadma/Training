@@ -50,65 +50,99 @@ form.onsubmit=task(async()=>{if(rows.length&&(el('ids').selectedIndex<0||el('nam
 const id=await rpc('wp_create',{settings,roster});location.assign(route('workshop',id))});
 el('addition').onsubmit=task(async e=>{const data=Object.fromEntries(new FormData(e.target));await rpc('wp_add',{ev:selection,nid:digits(data.nid),fullname:data.fullname});e.target.reset();await refreshCandidates(selection);inform('تم اعتماد المشارك')});
 const reportBox=el('report').parentElement;
-const reportControls=document.createElement('section');
+const reportControls=document.createElement('div');
+reportControls.className='report-tools';
 reportControls.hidden=true;
 reportBox.before(reportControls);
-reportControls.innerHTML='<label>يوم التحضير<select class="day"></select></label><div class="toolbar"><button type="button" class="all">تحديد الكل</button><button type="button" class="none">إلغاء التحديد</button></div><p class="count" aria-live="polite"></p><label>التعديل<select class="change"><option value="arrive">تسجيل حضور أو تعديل وقته</option><option value="absent">تسجيل غياب (حذف الحضور)</option><option value="leave">تسجيل انصراف أو تعديل وقته</option><option value="undo_leave">حذف الانصراف</option></select></label><label class="timeLabel">الوقت الفعلي بتوقيت الرياض<input class="time" type="time"></label><button type="button" class="apply">حفظ التعديل</button>';
-const control=selector=>reportControls.querySelector(selector);
-const selectedReport=new Set();
-let records=[],savingReport=false,reportReady=false,reportGeneration=0;
+const style=document.createElement('style');
+style.textContent=`
+.report-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}
+.report-tools label{display:inline-flex;align-items:center;gap:5px;margin:0}
+.report-tools select,#report select{width:auto!important;max-width:100%;min-height:32px;padding:3px 7px;margin:0!important;font:inherit}
+#report :is(td,th){padding:6px 5px}
+#report input[type=checkbox]{width:16px;height:16px;margin:0;vertical-align:middle;cursor:pointer}
+.report-tools small{font-size:.8em}
+`;
+document.head.append(style);
+const operations=[['arrive','تسجيل حضور / تعديل وقته'],['absent','تسجيل غياب'],['leave','تسجيل انصراف / تعديل وقته'],['undo_leave','حذف الانصراف']];
+function operationMenu(title){
+ const menu=document.createElement('select');menu.setAttribute('aria-label',title);
+ menu.add(new Option(title,''));for(const [value,label] of operations)menu.add(new Option(label,value));
+ return menu;
+}
+const dayPicker=document.createElement('select'),dayLabel=document.createElement('label');
+dayLabel.append('اليوم',dayPicker);
+const batchMenu=operationMenu('تعديل المحددين'),reportNote=document.createElement('small');
+reportNote.setAttribute('role','status');
+reportControls.append(dayLabel,batchMenu,reportNote);
+const selectedReport=new Set(),rowViews=new Map();
 const columns=['اليوم','رقم الهوية','الاسم','الحضور','الانصراف','حالة الحضور','حالة الانصراف'];
-function valuesOf(row){
- return [row.event_day,row.national_id,row.fullname,row.arrival_time||'',row.departure_time||'',row.arrival_time?(row.arrived_late?'متأخر':'حاضر'):'غائب',row.departure_time?(row.departed_early?'مبكر':'نظامي'):''];
+let records=[],allCheck,reportReady=false,reportVersion=0,savingReport=false;
+function valuesOf(row){return [row.event_day,row.national_id,row.fullname,row.arrival_time||'',row.departure_time||'',row.arrival_time?(row.arrived_late?'متأخر':'حاضر'):'غائب',row.departure_time?(row.departed_early?'مبكر':'نظامي'):'']}
+function updateSelection(){
+ if(!allCheck)return;
+ allCheck.checked=rowViews.size>0&&selectedReport.size===rowViews.size;
+ allCheck.indeterminate=selectedReport.size>0&&selectedReport.size<rowViews.size;
+ batchMenu.disabled=!selectedReport.size||!reportReady||savingReport;
 }
-function dailyRows(){return records.filter(r=>r.event_day===control('.day').value)}
-function updateControls(){
- const count=selectedReport.size;
- control('.count').textContent='المحددون '+count+' من '+dailyRows().length;
- control('.timeLabel').hidden=!['arrive','leave'].includes(control('.change').value);
- control('.apply').disabled=savingReport||!reportReady||!count;
-}
-function drawReport(){
- const table=el('report');table.replaceChildren();const header=table.insertRow();
- for(const label of ['تحديد',...columns,'تعديل فردي'])header.insertCell().textContent=label;
- for(const row of dailyRows()){
-  const tr=table.insertRow(),check=document.createElement('input');check.type='checkbox';check.checked=selectedReport.has(row.national_id);check.setAttribute('aria-label','تحديد '+row.fullname);
-  check.onchange=()=>{if(check.checked)selectedReport.add(row.national_id);else selectedReport.delete(row.national_id);updateControls()};
-  tr.insertCell().append(check);for(const value of valuesOf(row))tr.insertCell().textContent=value;
-  button(tr.insertCell(),'تعديل',()=>{selectedReport.clear();selectedReport.add(row.national_id);drawReport();control('.change').focus();reportControls.scrollIntoView({block:'center'})})
+function renderDay(){
+ const visible=records.filter(r=>r.event_day===dayPicker.value);
+ const table=el('report');
+ const ids=visible.map(r=>r.national_id);
+ if(!allCheck||ids.length!==rowViews.size||ids.some((id,i)=>table.rows[i+1]?.dataset.id!==id)){
+  table.replaceChildren();rowViews.clear();
+  const header=table.createTHead().insertRow();
+  allCheck=document.createElement('input');allCheck.type='checkbox';allCheck.setAttribute('aria-label','تحديد جميع متدربي اليوم');
+  const cell=document.createElement('th');cell.append(allCheck);header.append(cell);
+  // The date is shown once in the toolbar and is kept in the Excel export.
+  for(const label of [...columns.slice(1),'الإجراء']){const th=document.createElement('th');th.textContent=label;header.append(th)}
+  allCheck.onchange=()=>{selectedReport.clear();for(const [id,v] of rowViews){v.check.checked=allCheck.checked;if(allCheck.checked)selectedReport.add(id)}updateSelection()};
+  const body=table.createTBody();
+  for(const id of ids){
+   const tr=body.insertRow();tr.dataset.id=id;const check=document.createElement('input');check.type='checkbox';tr.insertCell().append(check);
+   const cells=columns.slice(1).map(()=>tr.insertCell());
+   const menu=operationMenu('تعديل');tr.insertCell().append(menu);
+   const item={check,cells,menu,row:null};rowViews.set(id,item);
+   menu.onchange=()=>{const op=menu.value;menu.value='';void correctReport(op,[id])};
+   check.onchange=()=>{if(check.checked)selectedReport.add(id);else selectedReport.delete(id);updateSelection()};
+  }
  }
- updateControls();
+ for(const id of selectedReport)if(!rowViews.has(id))selectedReport.delete(id);
+ for(const row of visible){const v=rowViews.get(row.national_id);v.row=row;v.check.checked=selectedReport.has(row.national_id);
+ v.check.setAttribute('aria-label','تحديد '+row.fullname);v.menu.setAttribute('aria-label','تعديل '+row.fullname);
+ valuesOf(row).slice(1).forEach((value,i)=>{if(v.cells[i].textContent!==value)v.cells[i].textContent=value})}
+ updateSelection();
 }
-control('.day').onchange=()=>{selectedReport.clear();drawReport()};
-control('.change').onchange=updateControls;
-control('.all').onclick=()=>{for(const row of dailyRows())selectedReport.add(row.national_id);drawReport()};
-control('.none').onclick=()=>{selectedReport.clear();drawReport()};
 async function fetchReport(){
- const version=++reportGeneration,key=selection,data=[];
- reportReady=false;el('download').hidden=true;updateControls();
+ const version=++reportVersion,key=selection,data=[];
  for(;;){const page=await rpc('wp_report',{event_key:key,row_offset:data.length});data.push(...page);if(page.length<500)break}
- if(version!==reportGeneration||selection!==key)return;
- const day=control('.day'),previous=day.value;records=data;const dates=[...new Set(records.map(r=>r.event_day))];
- day.replaceChildren(...dates.map(date=>new Option(date,date)));
- if(dates.includes(previous))day.value=previous;
- const ids=new Set(dailyRows().map(r=>r.national_id));for(const id of selectedReport)if(!ids.has(id))selectedReport.delete(id);
- reportRows=[columns,...records.map(valuesOf)];reportReady=true;reportControls.hidden=false;drawReport();
- el('download').textContent='تنزيل Excel لجميع الأيام';el('download').hidden=false;
+ if(version!==reportVersion||key!==selection)return;
+ const dates=[...new Set(data.map(r=>r.event_day))],previous=dayPicker.value;
+ if(dates.join()!==Array.from(dayPicker.options,o=>o.value).join()){dayPicker.replaceChildren(...dates.map(d=>new Option(d,d)));if(dates.includes(previous))dayPicker.value=previous}
+ records=data;reportRows=[columns,...records.map(valuesOf)];reportReady=true;reportControls.hidden=false;
+ el('refresh').textContent='تحديث';el('download').textContent='تنزيل Excel';el('download').hidden=false;renderDay()
 }
-el('refresh').onclick=task(fetchReport);
-control('.apply').onclick=task(async()=>{
- if(savingReport||!reportReady||!selectedReport.size)return;
- const day=control('.day').value,op=control('.change'),ids=[...selectedReport];
- const time=control('.timeLabel').hidden?null:control('.time').value;
- if(time==='')throw Error('أدخل الوقت الفعلي في يوم الورشة');
- if(!confirm(op.selectedOptions[0].text+' ليوم '+day+(time?' الساعة '+time:'')+' لعدد '+ids.length+'؟'))return;
- savingReport=true;
+async function correctReport(op,ids){
+ if(!op||!ids.length||savingReport||!reportReady)return;
+ const day=dayPicker.value,who=ids.length===1?rowViews.get(ids[0]).row.fullname:ids.length+' متدربين';
+ const label=operations.find(([value])=>value===op)[1];let time=null;
+ if(op==='arrive'||op==='leave'){
+  const row=ids.length===1?rowViews.get(ids[0]).row:null;
+  const old=(op==='arrive'?row?.arrival_time:row?.departure_time)||'';
+  const input=prompt(label+' — '+who+' — '+day+'\nأدخل الوقت الفعلي بتوقيت الرياض بنظام 24 ساعة (مثال 16:30)',old);
+  if(input===null)return;
+  time=input.trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)-(c<'۰'?1632:1776))).replace(/^(\d):/,'0$1:');
+  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){alert('أدخل الوقت بصيغة 16:30');return}
+ }else if(!confirm(label+' — '+who+' — '+day+'؟'))return;
+ savingReport=true;updateSelection();
  try{
-  await rpc('wp_correct_attendance',{event_key:selection,event_day:day,identities:ids,operation:op.value,actual_time:time});
-  selectedReport.clear();inform('حُفظ التصحيح');
-  await fetchReport();
- }finally{savingReport=false;queueMicrotask(updateControls)}
-});
+  await rpc('wp_correct_attendance',{event_key:selection,event_day:day,identities:ids,operation:op,actual_time:time});
+  reportNote.textContent='حُفظ التعديل';await fetchReport()
+ }catch(e){reportNote.textContent=e.message;alert(e.message)}finally{savingReport=false;updateSelection()}
+}
+dayPicker.onchange=()=>{selectedReport.clear();reportNote.textContent='';renderDay()};
+batchMenu.onchange=()=>{const op=batchMenu.value;batchMenu.value='';void correctReport(op,[...selectedReport])};
+el('refresh').onclick=task(fetchReport);
 el('download').onclick=task(async()=>{await fetchReport();if(!reportReady)throw Error('حدّث التقرير وأعد المحاولة');const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(reportRows),'الحضور');XLSX.writeFile(wb,'تقرير-'+el('selected').textContent+'.xlsx')});
 let recovering=new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
 function showRecovery(){
