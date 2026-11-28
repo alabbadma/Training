@@ -64,10 +64,43 @@ style.textContent=`
 .report-tools small{font-size:.8em}
 `;
 document.head.append(style);
-const operations=[['arrive','تسجيل حضور / تعديل وقته'],['absent','تسجيل غياب'],['leave','تسجيل انصراف / تعديل وقته'],['undo_leave','حذف الانصراف']];
-function operationMenu(title){
+const operationLabels={
+ arrive:'تسجيل الحضور أو تعديل وقته',
+ absent:'تحويل إلى غائب وحذف سجل اليوم',
+ leave:'تسجيل الانصراف أو تعديل وقته',
+ undo_leave:'حذف الانصراف'
+};
+function rowOperations(row){
+ const options=row.arrival_time
+  ?[['arrive','تعديل وقت الحضور'],['absent','تحويل إلى غائب وحذف سجل اليوم']]
+  :[['arrive','تسجيل حضور وتحديد وقته']];
+ if(row.arrival_time&&row.departure_time)options.push(['leave','تعديل وقت الانصراف'],['undo_leave','حذف الانصراف']);
+ else if(row.arrival_time)options.push(['leave','تسجيل انصراف وتحديد وقته']);
+ return options;
+}
+function selectedOperations(){
+ const chosen=[...selectedReport].map(id=>rowViews.get(id)?.row).filter(Boolean);
+ if(!chosen.length)return [];
+ const present=chosen.filter(row=>row.arrival_time).length;
+ const departed=chosen.filter(row=>row.departure_time).length;
+ if(present===0)return [['arrive','تسجيل حضور للمحددين وتحديد الوقت']];
+ if(present!==chosen.length)return [['arrive','جعل المحددين حاضرين وتحديد الوقت'],['absent','جعل المحددين غائبين وحذف سجل اليوم']];
+ const options=[['arrive','تعديل وقت حضور المحددين'],['absent','تحويل المحددين إلى غياب وحذف سجل اليوم']];
+ if(departed===chosen.length)options.push(['leave','تعديل وقت انصراف المحددين'],['undo_leave','حذف انصراف المحددين']);
+ else if(departed===0)options.push(['leave','تسجيل انصراف للمحددين وتحديد الوقت']);
+ return options;
+}
+function fillOperationMenu(menu,title,options){
+ const current=menu.value,signature=options.map(([value,label])=>value+'|'+label).join('\n');
+ if(menu.dataset.signature===signature)return;
+ menu.replaceChildren(new Option(title,''));
+ for(const [value,label] of options)menu.add(new Option(label,value));
+ menu.dataset.signature=signature;
+ if(options.some(([value])=>value===current))menu.value=current;
+}
+function operationMenu(title,options=[]){
  const menu=document.createElement('select');menu.setAttribute('aria-label',title);
- menu.add(new Option(title,''));for(const [value,label] of operations)menu.add(new Option(label,value));
+ fillOperationMenu(menu,title,options);
  return menu;
 }
 const dayPicker=document.createElement('select'),dayLabel=document.createElement('label');
@@ -83,6 +116,7 @@ function updateSelection(){
  if(!allCheck)return;
  allCheck.checked=rowViews.size>0&&selectedReport.size===rowViews.size;
  allCheck.indeterminate=selectedReport.size>0&&selectedReport.size<rowViews.size;
+ fillOperationMenu(batchMenu,'تعديل المحددين',selectedOperations());
  batchMenu.disabled=!selectedReport.size||!reportReady||savingReport;
 }
 function renderDay(){
@@ -101,7 +135,7 @@ function renderDay(){
   for(const id of ids){
    const tr=body.insertRow();tr.dataset.id=id;const check=document.createElement('input');check.type='checkbox';tr.insertCell().append(check);
    const cells=columns.slice(1).map(()=>tr.insertCell());
-   const menu=operationMenu('تعديل');tr.insertCell().append(menu);
+   const menu=operationMenu('اختر التعديل');tr.insertCell().append(menu);
    const item={check,cells,menu,row:null};rowViews.set(id,item);
    menu.onchange=()=>{const op=menu.value;menu.value='';void correctReport(op,[id])};
    check.onchange=()=>{if(check.checked)selectedReport.add(id);else selectedReport.delete(id);updateSelection()};
@@ -110,6 +144,7 @@ function renderDay(){
  for(const id of selectedReport)if(!rowViews.has(id))selectedReport.delete(id);
  for(const row of visible){const v=rowViews.get(row.national_id);v.row=row;v.check.checked=selectedReport.has(row.national_id);
  v.check.setAttribute('aria-label','تحديد '+row.fullname);v.menu.setAttribute('aria-label','تعديل '+row.fullname);
+ fillOperationMenu(v.menu,'اختر التعديل',rowOperations(row));
  valuesOf(row).slice(1).forEach((value,i)=>{if(v.cells[i].textContent!==value)v.cells[i].textContent=value})}
  updateSelection();
 }
@@ -118,14 +153,18 @@ async function fetchReport(){
  for(;;){const page=await rpc('wp_report',{event_key:key,row_offset:data.length});data.push(...page);if(page.length<500)break}
  if(version!==reportVersion||key!==selection)return;
  const dates=[...new Set(data.map(r=>r.event_day))],previous=dayPicker.value;
- if(dates.join()!==Array.from(dayPicker.options,o=>o.value).join()){dayPicker.replaceChildren(...dates.map(d=>new Option(d,d)));if(dates.includes(previous))dayPicker.value=previous}
+ if(dates.join()!==Array.from(dayPicker.options,o=>o.value).join()){
+  dayPicker.replaceChildren(...dates.map(d=>new Option(d,d)));
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  dayPicker.value=dates.includes(previous)?previous:dates.includes(today)?today:dates.at(-1)||'';
+ }
  records=data;reportRows=[columns,...records.map(valuesOf)];reportReady=true;reportControls.hidden=false;
  el('refresh').textContent='تحديث';el('download').textContent='تنزيل Excel';el('download').hidden=false;renderDay()
 }
 async function correctReport(op,ids){
  if(!op||!ids.length||savingReport||!reportReady)return;
  const day=dayPicker.value,who=ids.length===1?rowViews.get(ids[0]).row.fullname:ids.length+' متدربين';
- const label=operations.find(([value])=>value===op)[1];let time=null;
+ const label=operationLabels[op];let time=null;
  if(op==='arrive'||op==='leave'){
   const row=ids.length===1?rowViews.get(ids[0]).row:null;
   const old=(op==='arrive'?row?.arrival_time:row?.departure_time)||'';
@@ -137,7 +176,8 @@ async function correctReport(op,ids){
  savingReport=true;updateSelection();
  try{
   await rpc('wp_correct_attendance',{event_key:selection,event_day:day,identities:ids,operation:op,actual_time:time});
-  reportNote.textContent='حُفظ التعديل';await fetchReport()
+  const scrollPosition={x:window.scrollX,y:window.scrollY};
+  reportNote.textContent='حُفظ التعديل';await fetchReport();requestAnimationFrame(()=>window.scrollTo(scrollPosition.x,scrollPosition.y))
  }catch(e){reportNote.textContent=e.message;alert(e.message)}finally{savingReport=false;updateSelection()}
 }
 dayPicker.onchange=()=>{selectedReport.clear();reportNote.textContent='';renderDay()};
