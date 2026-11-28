@@ -1,5 +1,5 @@
 const el=id=>document.getElementById(id),form=el('create'),f=form.elements;
-let rows=[],selection=null,reportRows=[];
+let rows=[],selection=null,reportRows=[],currentWorkshop=null;
 function inform(s){el('notice').textContent=s}
 function task(fn){return async e=>{e?.preventDefault();const btn=e?.submitter||e?.currentTarget;if(btn?.tagName==='BUTTON')btn.disabled=true;try{inform('');await fn(e)}catch(err){inform(err.message)}finally{if(btn?.tagName==='BUTTON')btn.disabled=false}}}
 function button(parent,label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=task(fn);parent.append(b)}
@@ -18,7 +18,7 @@ async function load(){
  if(view==='create'){el('editor').querySelector('h2').textContent='إنشاء ورشة';return}
  if(view==='list'){for(const e of items){const a=document.createElement('article');navLink(a,e.title,route('workshop',e.id));a.append(document.createTextNode(' '+e.first_day+' — '+e.last_day));box.append(a)}if(!items.length)box.textContent='لا توجد ورش بعد';return}
  if(!event){location.replace(route('list'));return}
- selection=id;document.querySelector('header h1').textContent=event.title;
+ selection=id;currentWorkshop=event;document.querySelector('header h1').textContent=event.title;
  if(view==='workshop'){el('workshopList').querySelector('h2').textContent='إدارة الورشة';box.className='toolbar';
  for(const [v,label] of [['settings','إعدادات الورشة'],['participants','المتدربون'],['report','تقرير الحضور'],['trainers','المدربون']])navLink(box,label,route(v,id));
  for(const [kind,label] of [['register','نموذج التسجيل'],['evaluate','نموذج التقييم']]){
@@ -60,42 +60,53 @@ style.textContent=`
 .report-tools label{display:inline-flex;align-items:center;gap:5px;margin:0}
 .report-tools select,#report select{width:auto!important;max-width:100%;min-height:32px;padding:3px 7px;margin:0!important;font:inherit}
 #report :is(td,th){padding:6px 5px}
+#report thead tr:first-child th{vertical-align:middle}
+#report thead tr:nth-child(2) th{font-size:.88em;background:#f3f8f6}
 #report input[type=checkbox]{width:16px;height:16px;margin:0;vertical-align:middle;cursor:pointer}
 .report-tools small{font-size:.8em}
 `;
 document.head.append(style);
 const operationLabels={
  arrive:'تسجيل الحضور أو تعديل وقته',
- absent:'تحويل إلى غائب وحذف سجل اليوم',
+ absent:'تسجيل غياب يدوي',
+ delete_arrival:'حذف الحضور وسجل الانصراف',
  leave:'تسجيل الانصراف أو تعديل وقته',
  undo_leave:'حذف الانصراف'
 };
-function rowOperations(row){
- const options=row.arrival_time
-  ?[['arrive','تعديل وقت الحضور'],['absent','تحويل إلى غائب وحذف سجل اليوم']]
-  :[['arrive','تسجيل حضور وتحديد وقته']];
- if(row.arrival_time&&row.departure_time)options.push(['leave','تعديل وقت الانصراف'],['undo_leave','حذف الانصراف']);
- else if(row.arrival_time)options.push(['leave','تسجيل انصراف وتحديد وقته']);
- return options;
+function attendanceOperations(row){
+ return row.arrival_time
+  ?[['arrive','تعديل وقت الحضور'],['absent','تسجيل غياب'],['delete_arrival','حذف الحضور']]
+  :[['arrive','تسجيل حضور']];
 }
-function selectedOperations(){
+function departureOperations(row){
+ if(!currentWorkshop?.checkout||!row.arrival_time)return [];
+ return row.departure_time
+  ?[['leave','تعديل وقت الانصراف'],['undo_leave','حذف الانصراف']]
+  :[['leave','تسجيل انصراف']];
+}
+function selectedAttendanceOperations(){
  const chosen=[...selectedReport].map(id=>rowViews.get(id)?.row).filter(Boolean);
  if(!chosen.length)return [];
  const present=chosen.filter(row=>row.arrival_time).length;
+ if(present===0)return [['arrive','تسجيل حضور للمحددين']];
+ if(present===chosen.length)return [['arrive','تعديل وقت حضور المحددين'],['absent','تسجيل غياب للمحددين'],['delete_arrival','حذف حضور المحددين']];
+ return [['arrive','تسجيل أو تعديل حضور المحددين'],['absent','تسجيل غياب للمحددين'],['delete_arrival','حذف حضور المحددين']];
+}
+function selectedDepartureOperations(){
+ const chosen=[...selectedReport].map(id=>rowViews.get(id)?.row).filter(Boolean);
+ if(!chosen.length||!currentWorkshop?.checkout||chosen.some(row=>!row.arrival_time))return [];
  const departed=chosen.filter(row=>row.departure_time).length;
- if(present===0)return [['arrive','تسجيل حضور للمحددين وتحديد الوقت']];
- if(present!==chosen.length)return [['arrive','جعل المحددين حاضرين وتحديد الوقت'],['absent','جعل المحددين غائبين وحذف سجل اليوم']];
- const options=[['arrive','تعديل وقت حضور المحددين'],['absent','تحويل المحددين إلى غياب وحذف سجل اليوم']];
- if(departed===chosen.length)options.push(['leave','تعديل وقت انصراف المحددين'],['undo_leave','حذف انصراف المحددين']);
- else if(departed===0)options.push(['leave','تسجيل انصراف للمحددين وتحديد الوقت']);
- return options;
+ if(departed===0)return [['leave','تسجيل انصراف للمحددين']];
+ if(departed===chosen.length)return [['leave','تعديل وقت انصراف المحددين'],['undo_leave','حذف انصراف المحددين']];
+ return [['leave','تسجيل أو تعديل انصراف المحددين'],['undo_leave','حذف انصراف المحددين']];
 }
 function fillOperationMenu(menu,title,options){
  const current=menu.value,signature=options.map(([value,label])=>value+'|'+label).join('\n');
- if(menu.dataset.signature===signature)return;
+ if(menu.dataset.signature===signature){menu.disabled=!options.length;return}
  menu.replaceChildren(new Option(title,''));
  for(const [value,label] of options)menu.add(new Option(label,value));
  menu.dataset.signature=signature;
+ menu.disabled=!options.length;
  if(options.some(([value])=>value===current))menu.value=current;
 }
 function operationMenu(title,options=[]){
@@ -105,47 +116,56 @@ function operationMenu(title,options=[]){
 }
 const dayPicker=document.createElement('select'),dayLabel=document.createElement('label');
 dayLabel.append('اليوم',dayPicker);
-const batchMenu=operationMenu('تعديل المحددين'),reportNote=document.createElement('small');
+const batchAttendance=operationMenu('تعديل حضور المحددين'),batchDeparture=operationMenu('تعديل انصراف المحددين'),reportNote=document.createElement('small');
 reportNote.setAttribute('role','status');
-reportControls.append(dayLabel,batchMenu,reportNote);
+reportControls.append(dayLabel,batchAttendance,batchDeparture,reportNote);
 const selectedReport=new Set(),rowViews=new Map();
-const columns=['اليوم','رقم الهوية','الاسم','الحضور','الانصراف','حالة الحضور','حالة الانصراف'];
+const columns=['اليوم','رقم الهوية','الاسم','وقت الحضور','حالة الحضور','مصدر الحضور','وقت الانصراف','حالة الانصراف','مصدر الانصراف'];
 let records=[],allCheck,reportReady=false,reportVersion=0,savingReport=false;
-function valuesOf(row){return [row.event_day,row.national_id,row.fullname,row.arrival_time||'',row.departure_time||'',row.arrival_time?(row.arrived_late?'متأخر':'حاضر'):'غائب',row.departure_time?(row.departed_early?'مبكر':'نظامي'):'']}
+function sourceLabel(source){return source==='manual'?'يدوي':source==='auto'?'آلي':'--'}
+function valuesOf(row){return [row.event_day,row.national_id,row.fullname,row.arrival_time||'--:--',row.arrival_time?(row.arrived_late?'متأخر':'حاضر'):'غائب',sourceLabel(row.arrival_source),row.departure_time||'--:--',row.departure_time?(row.departed_early?'مبكر':'نظامي'):'لم يسجل',sourceLabel(row.departure_source)]}
 function updateSelection(){
  if(!allCheck)return;
  allCheck.checked=rowViews.size>0&&selectedReport.size===rowViews.size;
  allCheck.indeterminate=selectedReport.size>0&&selectedReport.size<rowViews.size;
- fillOperationMenu(batchMenu,'تعديل المحددين',selectedOperations());
- batchMenu.disabled=!selectedReport.size||!reportReady||savingReport;
+ fillOperationMenu(batchAttendance,'تعديل حضور المحددين',selectedAttendanceOperations());
+ fillOperationMenu(batchDeparture,'تعديل انصراف المحددين',selectedDepartureOperations());
+ batchAttendance.disabled=batchAttendance.disabled||!selectedReport.size||!reportReady||savingReport;
+ batchDeparture.disabled=batchDeparture.disabled||!selectedReport.size||!reportReady||savingReport;
 }
 function renderDay(){
  const visible=records.filter(r=>r.event_day===dayPicker.value);
  const table=el('report');
  const ids=visible.map(r=>r.national_id);
- if(!allCheck||ids.length!==rowViews.size||ids.some((id,i)=>table.rows[i+1]?.dataset.id!==id)){
+ if(!allCheck||ids.length!==rowViews.size||ids.some((id,i)=>table.rows[i+2]?.dataset.id!==id)){
   table.replaceChildren();rowViews.clear();
-  const header=table.createTHead().insertRow();
+  const head=table.createTHead(),header=head.insertRow(),subHeader=head.insertRow();
   allCheck=document.createElement('input');allCheck.type='checkbox';allCheck.setAttribute('aria-label','تحديد جميع متدربي اليوم');
-  const cell=document.createElement('th');cell.append(allCheck);header.append(cell);
-  // The date is shown once in the toolbar and is kept in the Excel export.
-  for(const label of [...columns.slice(1),'الإجراء']){const th=document.createElement('th');th.textContent=label;header.append(th)}
+  const addHeader=(content,rowSpan=2)=>{const th=document.createElement('th');th.rowSpan=rowSpan;if(content instanceof Node)th.append(content);else th.textContent=content;header.append(th)};
+  addHeader(allCheck);addHeader('رقم الهوية');addHeader('الاسم');addHeader('الحضور');addHeader('تعديل الحضور');addHeader('الانصراف');addHeader('تعديل الانصراف');
+  const status=document.createElement('th');status.colSpan=2;status.textContent='حالة التسجيل';header.append(status);
+  for(const label of ['الحضور','الانصراف']){const th=document.createElement('th');th.textContent=label;subHeader.append(th)}
   allCheck.onchange=()=>{selectedReport.clear();for(const [id,v] of rowViews){v.check.checked=allCheck.checked;if(allCheck.checked)selectedReport.add(id)}updateSelection()};
   const body=table.createTBody();
   for(const id of ids){
    const tr=body.insertRow();tr.dataset.id=id;const check=document.createElement('input');check.type='checkbox';tr.insertCell().append(check);
-   const cells=columns.slice(1).map(()=>tr.insertCell());
-   const menu=operationMenu('اختر التعديل');tr.insertCell().append(menu);
-   const item={check,cells,menu,row:null};rowViews.set(id,item);
-   menu.onchange=()=>{const op=menu.value;menu.value='';void correctReport(op,[id])};
+   const identity=tr.insertCell(),name=tr.insertCell(),arrival=tr.insertCell(),attendanceCell=tr.insertCell(),departure=tr.insertCell(),departureCell=tr.insertCell(),arrivalSource=tr.insertCell(),departureSource=tr.insertCell();
+   const attendanceMenu=operationMenu('تعديل الحضور'),departureMenu=operationMenu('تعديل الانصراف');attendanceCell.append(attendanceMenu);departureCell.append(departureMenu);
+   const item={check,identity,name,arrival,departure,attendanceMenu,departureMenu,arrivalSource,departureSource,row:null};rowViews.set(id,item);
+   attendanceMenu.onchange=()=>{const op=attendanceMenu.value;attendanceMenu.value='';void correctReport(op,[id])};
+   departureMenu.onchange=()=>{const op=departureMenu.value;departureMenu.value='';void correctReport(op,[id])};
    check.onchange=()=>{if(check.checked)selectedReport.add(id);else selectedReport.delete(id);updateSelection()};
   }
  }
  for(const id of selectedReport)if(!rowViews.has(id))selectedReport.delete(id);
  for(const row of visible){const v=rowViews.get(row.national_id);v.row=row;v.check.checked=selectedReport.has(row.national_id);
- v.check.setAttribute('aria-label','تحديد '+row.fullname);v.menu.setAttribute('aria-label','تعديل '+row.fullname);
- fillOperationMenu(v.menu,'اختر التعديل',rowOperations(row));
- valuesOf(row).slice(1).forEach((value,i)=>{if(v.cells[i].textContent!==value)v.cells[i].textContent=value})}
+  v.check.setAttribute('aria-label','تحديد '+row.fullname);v.identity.textContent=row.national_id;v.name.textContent=row.fullname;
+  v.arrival.textContent=row.arrival_time?(row.arrival_time+' · '+(row.arrived_late?'متأخر':'حاضر')):'غائب';
+  v.departure.textContent=row.departure_time?(row.departure_time+' · '+(row.departed_early?'مبكر':'نظامي')):'--:--';
+  v.arrivalSource.textContent=sourceLabel(row.arrival_source);v.departureSource.textContent=sourceLabel(row.departure_source);
+  fillOperationMenu(v.attendanceMenu,'تعديل الحضور',attendanceOperations(row));
+  fillOperationMenu(v.departureMenu,row.arrival_time?'تعديل الانصراف':'لا يوجد حضور',departureOperations(row));
+ }
  updateSelection();
 }
 async function fetchReport(){
@@ -181,7 +201,8 @@ async function correctReport(op,ids){
  }catch(e){reportNote.textContent=e.message;alert(e.message)}finally{savingReport=false;updateSelection()}
 }
 dayPicker.onchange=()=>{selectedReport.clear();reportNote.textContent='';renderDay()};
-batchMenu.onchange=()=>{const op=batchMenu.value;batchMenu.value='';void correctReport(op,[...selectedReport])};
+batchAttendance.onchange=()=>{const op=batchAttendance.value;batchAttendance.value='';void correctReport(op,[...selectedReport])};
+batchDeparture.onchange=()=>{const op=batchDeparture.value;batchDeparture.value='';void correctReport(op,[...selectedReport])};
 el('refresh').onclick=task(fetchReport);
 el('download').onclick=task(async()=>{await fetchReport();if(!reportReady)throw Error('حدّث التقرير وأعد المحاولة');const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(reportRows),'الحضور');XLSX.writeFile(wb,'تقرير-'+el('selected').textContent+'.xlsx')});
 let recovering=new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';

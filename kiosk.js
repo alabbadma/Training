@@ -70,12 +70,12 @@ async function focusCamera(){
 async function start(flip=false){
  if(locked||starting)return;starting=true;buttons();
  try{
-   prepareAudio();
    const video=el('camera');el('board').hidden=true;
    if(!reader)reader=new QrScanner(video,result,{preferredCamera:facing,maxScansPerSecond:30,calculateScanRegion:scanRegion,returnDetailedScanResult:true});
    if(flip){facing=facing==='environment'?'user':'environment';await reader.setCamera(facing)}
    if(!active){await reader.start();active=true}
    lastCode='';
+   prepareAudio();
    if(!flip)void tone('ready');
    void focusCamera()
  }catch(e){if(reader){reader.destroy();reader=null}active=false;board('red','تعذّر تشغيل الكاميرا',String(e.message||e))}
