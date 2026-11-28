@@ -29,7 +29,7 @@ function buttons(){
 async function result({data:code}){
  if(!active||locked||starting||!code||lastCode===code)return;
  lastCode=code;locked=true;buttons();
- board('blue','تمت قراءة البطاقة','جارٍ التحقق…');
+ el('board').hidden=true;
  try{
    const args={event_key:eventKey,code,approve:false};
    let r=await rpc('wp_scan',args);
