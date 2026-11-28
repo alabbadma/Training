@@ -5,9 +5,15 @@
 #station #board{box-sizing:border-box;padding:12px;gap:.3rem;color:white;font-family:inherit}
 #board strong{font-size:clamp(1.15rem,3.1vw,1.85rem);line-height:1.45}
 #board span{font-size:clamp(1rem,2.6vw,1.45rem);font-weight:600}
-#board.flash{animation:kioskPulse .8s ease-in-out 3}
-@keyframes kioskPulse{0%,100%{box-shadow:inset 0 0 0 0 transparent}50%{box-shadow:inset 0 0 0 8px #ffffff94;filter:brightness(1.16)}}
-@media(prefers-reduced-motion:reduce){#board.flash{animation:none}}
+#board{isolation:isolate;overflow:hidden}
+#board.green{--light:#22c55e}#board.orange{--light:#f59e0b}#board.red{--light:#ef4444}
+#board.flash{animation:none}
+#board.flash::before,#board.flash::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:0;animation:resultLight 340ms cubic-bezier(0,0,.58,1) 1}
+#board.flash::before{background:white;--peak:.74;z-index:0}
+#board.flash::after{background:var(--light);--peak:.46;z-index:1}
+#board strong,#board span{position:relative;z-index:2;color:white}
+@keyframes resultLight{from{opacity:var(--peak)}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){#board.flash::before,#board.flash::after{animation:none}}
 #station [hidden]{display:none!important}
 #station .stage{overflow:hidden;isolation:isolate}
 #station .stage > :is(video#camera,#board){position:absolute;inset:0;width:100%!important;height:100%!important;max-width:none!important;max-height:none!important;min-height:0;margin:0!important;box-sizing:border-box}
@@ -15,7 +21,7 @@
 #station #board{z-index:1}
 </style><main><div class="kiosk-top"><nav id="workshopNav" hidden></nav><button id="exit" hidden>خروج المشرف</button></div><header><h1 id="title">كشك التحضير</h1></header><div id="notice" role="status"></div><section id="auth"><h2>دخول المشرف</h2><form id="signin"><label>البريد الإلكتروني<input name="email" type="email" required></label><label>كلمة المرور<input name="password" type="password" required></label><button>دخول</button></form></section>
 <section id="station" hidden><div class="kstats"><span id="day"></span><span id="clock"></span></div><div class="kiosk-grid"><div class="stage"><video id="camera" muted playsinline autoplay></video><div id="board" class="blue" role="status"><strong>جاهز لمسح بطاقة جديدة</strong><span></span></div></div><button id="scan">اضغط هنا للقراءة</button><button id="flip">تبديل الكاميرا</button></div><p class="legend"><span><i class="green"></i>تسجيل نظامي</span><span><i class="orange"></i>تأخر أو تكرار</span><span><i class="red"></i>رفض أو خروج مبكر</span><span><i class="blue"></i>استعداد</span></p></section><footer>جميع الحقوق محفوظة<br>أ. محمد بن عبدالعزيز العباد 0563660366</footer></main>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="config.js"></script><script src="common.js"></script><script type="module" src="kiosk.js?v=12"></script><script src="press.js"></script><script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script><script src="config.js"></script><script src="common.js"></script><script type="module" src="kiosk.js?v=13"></script><script src="press.js"></script><script>
 (()=>{const p=new URLSearchParams(location.search),bar=document.getElementById('workshopNav');if(!bar||!(location.pathname.endsWith('builder.html')||p.get('admin')==='1'))return;
 bar.hidden=false;for(const [label,href] of [['رجوع','index.html?view=workshop&event='+encodeURIComponent(p.get('event')||'')],['قائمة الورش','index.html?view=list'],['الرئيسية','index.html?view=create']]){const a=document.createElement('a');a.href=href;a.textContent=label;a.className='btn';bar.append(a,' ')}
 })();</script></html>

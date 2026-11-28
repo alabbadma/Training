@@ -3,13 +3,34 @@ import QrScanner from './qr-scanner.min.js';
 const el=id=>document.getElementById(id),eventKey=new URLSearchParams(location.search).get('event');
 let reader,locked=false,starting=false,facing='environment',audio,lastCode='',active=false;
 function board(kind,title,detail=''){const b=el('board');b.hidden=false;b.className=kind;b.offsetWidth;b.classList.add('flash');b.querySelector('strong').textContent=title;b.querySelector('span').textContent=detail}
-function tone(kind){
- if(!audio)return;
- const notes=kind==='green'?[[523,.12],[659,.13],[784,.32]]:kind==='orange'?[[494,.19],[392,.29]]:[[262,.20],[196,.20],[147,.38]];
- let at=audio.currentTime+.01;
- for(const [hz,duration] of notes){const osc=audio.createOscillator(),gain=audio.createGain();osc.type=kind==='red'?'triangle':'sine';osc.frequency.value=hz;
- gain.gain.setValueAtTime(.001,at);gain.gain.exponentialRampToValueAtTime(.13,at+.018);gain.gain.exponentialRampToValueAtTime(.001,at+duration);
- osc.connect(gain);gain.connect(audio.destination);osc.start(at);osc.stop(at+duration);at+=duration+.035}
+const soundFiles = {ready:'ready.wav',green:'success.wav',orange:'error.wav',red:'error.wav'};
+const sounds = new Map();
+let currentSource, soundSequence=0;
+function prepareAudio(){
+ const Context=window.AudioContext||window.webkitAudioContext;
+ if(!Context)return;
+ try{
+   audio??=new Context();
+   audio.resume().catch(()=>{});
+   for(const file of new Set(Object.values(soundFiles))){
+     if(sounds.has(file))continue;
+     const buffer=fetch(new URL('./'+file,import.meta.url))
+       .then(response=>{if(!response.ok)throw Error();return response.arrayBuffer()})
+       .then(bytes=>audio.decodeAudioData(bytes))
+       .catch(()=>{sounds.delete(file);return null});
+     sounds.set(file,buffer);
+   }
+ }catch{}
+}
+async function tone(kind){
+ const sequence=++soundSequence;
+ if(currentSource){currentSource.stop();currentSource=null}
+ const buffer=await sounds.get(soundFiles[kind]);
+ if(!buffer||sequence!==soundSequence||audio.state!=='running')return;
+ const source=audio.createBufferSource();
+ source.buffer=buffer;source.connect(audio.destination);
+ source.onended=()=>{source.disconnect();if(currentSource===source)currentSource=null};
+ currentSource=source;source.start()
 }
 
 // Match the detection area to the visible crop of object-fit: cover.
@@ -49,13 +70,13 @@ async function focusCamera(){
 async function start(flip=false){
  if(locked||starting)return;starting=true;buttons();
  try{
-   const Audio=window.AudioContext||window.webkitAudioContext;
-   if(Audio){try{audio??=new Audio();audio.resume().catch(()=>{})}catch{}}
+   prepareAudio();
    const video=el('camera');el('board').hidden=true;
    if(!reader)reader=new QrScanner(video,result,{preferredCamera:facing,maxScansPerSecond:30,calculateScanRegion:scanRegion,returnDetailedScanResult:true});
    if(flip){facing=facing==='environment'?'user':'environment';await reader.setCamera(facing)}
    if(!active){await reader.start();active=true}
    lastCode='';
+   if(!flip)void tone('ready');
    void focusCamera()
  }catch(e){if(reader){reader.destroy();reader=null}active=false;board('red','تعذّر تشغيل الكاميرا',String(e.message||e))}
  finally{starting=false;buttons()}
