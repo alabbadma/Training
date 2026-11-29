@@ -8,7 +8,7 @@ const params=new URLSearchParams(location.search), view=params.get('view')||'cre
 function route(view,id){const u=new URL('index.html',location.href);u.searchParams.set('view',view);if(id)u.searchParams.set('event',id);return u.href}
 function navLink(parent,label,href){const a=document.createElement('a');a.className='btn';a.textContent=label;a.href=href;parent.append(a)}
 function compactEvent(id){const hex=id.replaceAll('-',''),bytes=[];for(let i=0;i<hex.length;i+=2)bytes.push(parseInt(hex.slice(i,i+2),16));return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')}
-function publicWorkshopLinks(id){const code=compactEvent(id);return {register:new URL('r.html#'+code,location.href).href,pass:url('pass.html',id),kiosk:url('kiosk.html',id)}}
+function publicWorkshopLinks(id){const code=compactEvent(id);return {register:new URL('r.html?v=18#'+code,location.href).href,pass:url('pass.html',id),kiosk:url('kiosk.html',id)}}
 let shareDialog;
 function showShareLinks(event){
  if(!shareDialog){
