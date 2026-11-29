@@ -7,6 +7,23 @@ function url(page,id){const u=new URL(page,location.href);u.searchParams.set('ev
 const params=new URLSearchParams(location.search), view=params.get('view')||'create';
 function route(view,id){const u=new URL('index.html',location.href);u.searchParams.set('view',view);if(id)u.searchParams.set('event',id);return u.href}
 function navLink(parent,label,href){const a=document.createElement('a');a.className='btn';a.textContent=label;a.href=href;parent.append(a)}
+function compactEvent(id){const hex=id.replaceAll('-',''),bytes=[];for(let i=0;i<hex.length;i+=2)bytes.push(parseInt(hex.slice(i,i+2),16));return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')}
+function publicWorkshopLinks(id){const code=compactEvent(id);return {register:new URL('r.html#'+code,location.href).href,pass:url('pass.html',id),kiosk:url('kiosk.html',id)}}
+let shareDialog;
+function showShareLinks(event){
+ if(!shareDialog){
+  shareDialog=document.createElement('dialog');shareDialog.className='share-dialog';
+  shareDialog.innerHTML='<form method="dialog"><div class="dialog-head"><strong>روابط المشاركة</strong><button type="submit" aria-label="إغلاق">×</button></div><label>الرابط المطلوب<select><option value="register">رابط تسجيل المتدربين</option><option value="pass">رابط إظهار البطاقة للمتدرب</option><option value="kiosk">رابط كشك موظف الاستقبال</option></select></label><label>اضغط على الرابط لنسخه<input readonly dir="ltr"></label><small role="status"></small><button type="button" class="open-link">فتح الرابط</button></form>';
+  document.body.append(shareDialog);
+  const select=shareDialog.querySelector('select'),input=shareDialog.querySelector('input'),status=shareDialog.querySelector('small');
+  const refresh=()=>{input.value=shareDialog.links[select.value];status.textContent=''};select.onchange=refresh;
+  input.onclick=async()=>{input.select();await navigator.clipboard.writeText(input.value);status.textContent='تم نسخ الرابط'};
+  shareDialog.querySelector('.open-link').onclick=()=>window.open(input.value,'_blank','noopener');
+  shareDialog.refresh=refresh;
+ }
+ shareDialog.links=publicWorkshopLinks(event.id);shareDialog.querySelector('strong').textContent='روابط مشاركة '+event.title;shareDialog.refresh();
+ if(shareDialog.showModal)shareDialog.showModal();else shareDialog.setAttribute('open','');
+}
 const logoutButton=el('logout');
 function navigationMenu(nav){
  nav.replaceChildren();nav.className='tab-navigation';
@@ -33,9 +50,9 @@ async function load(){
  selection=id;currentWorkshop=event;document.querySelector('header h1').textContent=event.title;
  if(view==='workshop'){el('workshopList').querySelector('h2').textContent='إدارة الورشة';box.className='toolbar';
  for(const [v,label] of [['settings','إعدادات الورشة'],['participants','المتدربون'],['report','تقرير الحضور'],['trainers','المدربون']])navLink(box,label,route(v,id));
- for(const [kind,label] of [['register','نموذج التسجيل'],['evaluate','نموذج التقييم']]){
+ for(const [kind,label] of [['register','إنشاء نموذج التسجيل'],['evaluate','إنشاء نموذج التقييم']]){
  const base=url('builder.html',id)+'&type='+kind;navLink(box,label,base);navLink(box,kind==='register'?'ردود التسجيل':'ردود التقييم',base+'&view=responses')}
- if(event.active){navLink(box,'كشك التحضير',url('kiosk.html',id)+'&admin=1');navLink(box,'عرض البطاقة',url('pass.html',id)+'&admin=1');button(box,'نسخ رابط البطاقات',async()=>{await navigator.clipboard.writeText(url('pass.html',id));inform('تم نسخ الرابط')})}
+ if(event.active){navLink(box,'إدارة كشك التحضير',url('kiosk.html',id)+'&admin=1');button(box,'روابط المشاركة',()=>showShareLinks(event))}
  else button(box,'تفعيل الورشة',async()=>{await rpc('wp_publish',{ev:id});await load()});return}
  if(view==='settings'){el('editor').querySelector('h2').textContent='إعدادات الورشة';el('visibility').hidden=false;dayTimes.load(event.day_times);
  for(const [key,col] of Object.entries({title:'title',first:'first_day',last:'last_day',opens:'opens',punctual:'punctual',closes:'closes',exit_start:'exit_start',exit_end:'exit_end',theme:'theme',accent:'accent'}))f[key].value=event[col]??'';
@@ -77,6 +94,8 @@ style.textContent=`
 #report thead tr:nth-child(2) th{font-size:.88em;background:#f3f8f6}
 #report input[type=checkbox]{width:16px;height:16px;margin:0;vertical-align:middle;cursor:pointer}
 .report-tools small{font-size:.8em}
+.share-dialog{width:min(92vw,34rem);border:1px solid #b9ceca;border-radius:16px;padding:0;box-shadow:0 18px 60px #173c4240;color:#123f47}
+.share-dialog::backdrop{background:#153f4655}.share-dialog form{padding:18px}.share-dialog .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.share-dialog .dialog-head strong{font-size:1.1rem}.share-dialog .dialog-head button{width:38px;height:38px;padding:0;margin:0;font-size:24px}.share-dialog input{width:100%!important;direction:ltr;text-align:left;cursor:pointer;background:#f7faf9}.share-dialog small{display:block;min-height:1.6em;color:#376b5f}.share-dialog .open-link{margin:4px 0 0}
 `;
 document.head.append(style);
 const operationLabels={
