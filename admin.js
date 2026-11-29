@@ -17,7 +17,7 @@ async function shortenShareLink(longUrl){
  if(!/^https?:\/\//.test(data?.url||''))throw Error('لم تُرجع خدمة الاختصار رابطًا صالحًا');
  return data.url;
 }
-function showShareLinks(event){
+async function showShareLinks(event){
  if(!shareDialog){
   shareDialog=document.createElement('dialog');shareDialog.className='share-dialog';
   shareDialog.innerHTML='<form method="dialog"><div class="dialog-head"><strong>روابط المشاركة</strong><button type="submit" aria-label="إغلاق">×</button></div><label>الرابط المطلوب<select><option value="register">رابط تسجيل المتدربين</option><option value="pass">رابط إظهار البطاقة للمتدرب</option><option value="kiosk">رابط كشك موظف الاستقبال</option></select></label><label class="short-option"><input type="checkbox" class="short-toggle"> اختصار رابط التسجيل</label><label>اضغط على الرابط لنسخه<input class="share-link" readonly dir="ltr"></label><small role="status"></small><button type="button" class="open-link">فتح الرابط</button></form>';
@@ -31,11 +31,11 @@ function showShareLinks(event){
    catch(error){short.checked=false;input.value=shareDialog.links.register;status.textContent=error.message}
    finally{short.disabled=false}
   };
-  input.onclick=async()=>{input.select();await navigator.clipboard.writeText(input.value);status.textContent='تم نسخ الرابط'};
+  input.onclick=async()=>{input.select();const copied=select.value==='register'?shareDialog.shareTitle+'\n'+input.value:input.value;await navigator.clipboard.writeText(copied);status.textContent=select.value==='register'?'تم نسخ عنوان المشاركة والرابط':'تم نسخ الرابط'};
   shareDialog.querySelector('.open-link').onclick=()=>window.open(input.value,'_blank','noopener');
   shareDialog.refresh=refresh;
  }
- shareDialog.eventId=event.id;shareDialog.links=publicWorkshopLinks(event.id);shareDialog.querySelector('strong').textContent='روابط مشاركة '+event.title;shareDialog.refresh();
+ shareDialog.eventId=event.id;shareDialog.shareTitle=await rpc('wp_share_title_get',{event_key:event.id})||event.title;shareDialog.links=publicWorkshopLinks(event.id);shareDialog.querySelector('strong').textContent='روابط مشاركة '+event.title;shareDialog.refresh();
  if(shareDialog.showModal)shareDialog.showModal();else shareDialog.setAttribute('open','');
 }
 const logoutButton=el('logout');
