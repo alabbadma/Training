@@ -10,18 +10,32 @@ function navLink(parent,label,href){const a=document.createElement('a');a.classN
 function compactEvent(id){const hex=id.replaceAll('-',''),bytes=[];for(let i=0;i<hex.length;i+=2)bytes.push(parseInt(hex.slice(i,i+2),16));return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')}
 function publicWorkshopLinks(id){const code=compactEvent(id),base=String(window.WORKSHOPS?.url||'').replace(/\/$/,'');return {register:base?base+'/functions/v1/workshop-form/share?event='+encodeURIComponent(id):new URL('r.html?v=19#'+code,location.href).href,pass:url('pass.html',id),kiosk:url('kiosk.html',id)}}
 let shareDialog;
+async function shortenShareLink(longUrl){
+ const {data,error}=await db.functions.invoke('workshop-form',{body:{action:'shorten',url:longUrl}});
+ if(error)throw Error('تعذّر اختصار الرابط');
+ if(data?.error)throw Error(data.error);
+ if(!/^https?:\/\//.test(data?.url||''))throw Error('لم تُرجع خدمة الاختصار رابطًا صالحًا');
+ return data.url;
+}
 function showShareLinks(event){
  if(!shareDialog){
   shareDialog=document.createElement('dialog');shareDialog.className='share-dialog';
-  shareDialog.innerHTML='<form method="dialog"><div class="dialog-head"><strong>روابط المشاركة</strong><button type="submit" aria-label="إغلاق">×</button></div><label>الرابط المطلوب<select><option value="register">رابط تسجيل المتدربين</option><option value="pass">رابط إظهار البطاقة للمتدرب</option><option value="kiosk">رابط كشك موظف الاستقبال</option></select></label><label>اضغط على الرابط لنسخه<input readonly dir="ltr"></label><small role="status"></small><button type="button" class="open-link">فتح الرابط</button></form>';
+  shareDialog.innerHTML='<form method="dialog"><div class="dialog-head"><strong>روابط المشاركة</strong><button type="submit" aria-label="إغلاق">×</button></div><label>الرابط المطلوب<select><option value="register">رابط تسجيل المتدربين</option><option value="pass">رابط إظهار البطاقة للمتدرب</option><option value="kiosk">رابط كشك موظف الاستقبال</option></select></label><label class="short-option"><input type="checkbox" class="short-toggle"> اختصار رابط التسجيل</label><label>اضغط على الرابط لنسخه<input class="share-link" readonly dir="ltr"></label><small role="status"></small><button type="button" class="open-link">فتح الرابط</button></form>';
   document.body.append(shareDialog);
-  const select=shareDialog.querySelector('select'),input=shareDialog.querySelector('input'),status=shareDialog.querySelector('small');
-  const refresh=()=>{input.value=shareDialog.links[select.value];status.textContent=''};select.onchange=refresh;
+  const select=shareDialog.querySelector('select'),input=shareDialog.querySelector('.share-link'),short=shareDialog.querySelector('.short-toggle'),shortOption=shareDialog.querySelector('.short-option'),status=shareDialog.querySelector('small');
+  const refresh=()=>{short.checked=false;shortOption.hidden=select.value!=='register';input.value=shareDialog.links[select.value];status.textContent=''};select.onchange=refresh;
+  short.onchange=async()=>{
+   if(!short.checked){input.value=shareDialog.links.register;status.textContent='';return}
+   status.textContent='جارٍ اختصار الرابط…';short.disabled=true;
+   try{shareDialog.shortLinks??={};input.value=shareDialog.shortLinks[shareDialog.eventId]??=await shortenShareLink(shareDialog.links.register);status.textContent='تم إنشاء الرابط المختصر'}
+   catch(error){short.checked=false;input.value=shareDialog.links.register;status.textContent=error.message}
+   finally{short.disabled=false}
+  };
   input.onclick=async()=>{input.select();await navigator.clipboard.writeText(input.value);status.textContent='تم نسخ الرابط'};
   shareDialog.querySelector('.open-link').onclick=()=>window.open(input.value,'_blank','noopener');
   shareDialog.refresh=refresh;
  }
- shareDialog.links=publicWorkshopLinks(event.id);shareDialog.querySelector('strong').textContent='روابط مشاركة '+event.title;shareDialog.refresh();
+ shareDialog.eventId=event.id;shareDialog.links=publicWorkshopLinks(event.id);shareDialog.querySelector('strong').textContent='روابط مشاركة '+event.title;shareDialog.refresh();
  if(shareDialog.showModal)shareDialog.showModal();else shareDialog.setAttribute('open','');
 }
 const logoutButton=el('logout');
@@ -96,7 +110,7 @@ style.textContent=`
 #report input[type=checkbox]{width:16px;height:16px;margin:0;vertical-align:middle;cursor:pointer}
 .report-tools small{font-size:.8em}
 .share-dialog{width:min(92vw,34rem);border:1px solid #b9ceca;border-radius:16px;padding:0;box-shadow:0 18px 60px #173c4240;color:#123f47}
-.share-dialog::backdrop{background:#153f4655}.share-dialog form{padding:18px}.share-dialog .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.share-dialog .dialog-head strong{font-size:1.1rem}.share-dialog .dialog-head button{width:38px;height:38px;padding:0;margin:0;font-size:24px}.share-dialog input{width:100%!important;direction:ltr;text-align:left;cursor:pointer;background:#f7faf9}.share-dialog small{display:block;min-height:1.6em;color:#376b5f}.share-dialog .open-link{margin:4px 0 0}
+.share-dialog::backdrop{background:#153f4655}.share-dialog form{padding:18px}.share-dialog .dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.share-dialog .dialog-head strong{font-size:1.1rem}.share-dialog .dialog-head button{width:38px;height:38px;padding:0;margin:0;font-size:24px}.share-dialog .share-link{width:100%!important;direction:ltr;text-align:left;cursor:pointer;background:#f7faf9}.share-dialog .short-option{display:flex;align-items:center;gap:7px;font-weight:600}.share-dialog .short-option input{width:18px!important;height:18px;margin:0}.share-dialog small{display:block;min-height:1.6em;color:#376b5f}.share-dialog .open-link{margin:4px 0 0}
 `;
 document.head.append(style);
 const operationLabels={
