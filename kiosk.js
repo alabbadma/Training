@@ -72,7 +72,7 @@ async function start(flip=false){
  if(locked||starting)return;starting=true;buttons();
  try{
    const video=el('camera');el('board').hidden=true;
-   if(!reader)reader=new QrScanner(video,result,{preferredCamera:facing,maxScansPerSecond:60,calculateScanRegion:scanRegion,returnDetailedScanResult:true});
+   if(!reader)reader=new QrScanner(video,result,{preferredCamera:facing,maxScansPerSecond:100,calculateScanRegion:scanRegion,returnDetailedScanResult:true});
    if(flip){facing=facing==='environment'?'user':'environment';await reader.setCamera(facing)}
    if(!active){await reader.start();active=true}
    lastCode='';
