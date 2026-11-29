@@ -3,6 +3,12 @@ import {kinds,defaults,checkSpec} from './form-core.mjs';
 import {get,event,type,text,control,check,action,edge} from './forms-ui.mjs';
 let s,info,open,cardOpen;const root=get('app'),opts=a=>a.map(x=>[x,x]),name=type==='evaluate'?'تقييم البرنامج':'التسجيل في الورشة';
 let focusQuestion='',optionPage=new Map();
+function builderNavigation(){
+ const nav=get('builderNavigation');nav.replaceChildren();const toggle=document.createElement('button'),menu=document.createElement('div');
+ toggle.type='button';toggle.className='nav-toggle';toggle.textContent='☰';toggle.setAttribute('aria-label','فتح قائمة التبويبات');toggle.setAttribute('aria-expanded','false');
+ menu.className='nav-menu';menu.hidden=true;for(const [label,href] of [['الرئيسية','index.html?view=create'],['قائمة الورش','index.html?view=list'],['إدارة الورشة','index.html?view=workshop&event='+encodeURIComponent(event)]]){const a=document.createElement('a');a.className='btn';a.textContent=label;a.href=href;menu.append(a)}
+ nav.append(toggle,menu);toggle.onclick=()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden))};menu.onclick=()=>{menu.hidden=true;toggle.setAttribute('aria-expanded','false')};
+}
 function tiles(parent,current,select){
  const icons=['T','¶','#','@','◉','☑','▾','★','👍','♥','↥'];
  const grid=text('div','');grid.className='type-grid';parent.append(grid);
@@ -173,14 +179,19 @@ const out=text('section','');out.id='responses';out.hidden=true;root.append(out)
  else if(previous){const n=document.querySelector('[data-question="'+CSS.escape(previous[0])+'"]');if(n)window.scrollBy(0,n.getBoundingClientRect().top-previous[1]);else window.scrollTo(0,scroll)}
  else window.scrollTo(0,scroll);
 }
-function shareDialog(){
+async function shareDialog(){
  const dlg=document.createElement('dialog');dlg.dir='rtl';dlg.style.cssText='width:min(92vw,520px);border:1px solid #c8d9d3;border-radius:16px;padding:20px';
  const title=text('h2','مشاركة رابط '+name);const field=document.createElement('input');field.readOnly=true;field.dir='ltr';field.style.width='100%';field.setAttribute('aria-label','رابط المتدرب');field.value=link();field.onclick=()=>field.select();
- dlg.append(title,field);check(dlg,'اختصار الرابط',false,v=>field.value=v?shareLink():link());
+ const publicLink=type==='register'?registrationShareLink():shareLink();field.value=publicLink;dlg.append(title,field);
+ if(type==='register'){
+  const label=text('label','');label.className='short-option';const toggle=document.createElement('input');toggle.type='checkbox';label.append(toggle,document.createTextNode(' اختصار رابط التسجيل'));dlg.append(label);
+  toggle.onchange=async()=>{toggle.disabled=true;try{field.value=toggle.checked?(await edge({action:'shorten',url:publicLink})).url:publicLink;hint.textContent=toggle.checked?'تم عرض الرابط المختصر نفسه المستخدم في صفحة روابط المشاركة':''}catch(e){toggle.checked=false;field.value=publicLink;hint.textContent=e.message}finally{toggle.disabled=false}};
+ }
  const hint=text('p','');hint.setAttribute('role','status');
- action(dlg,'نسخ الرابط',async()=>{try{await navigator.clipboard.writeText(field.value);hint.textContent='تم نسخ الرابط'}catch{field.focus();field.select();hint.textContent='الرابط محدد، انسخه من المتصفح'}});
+ action(dlg,'نسخ الرابط',async()=>{try{const shareTitle=type==='register'?(await rpc('wp_share_title_get',{event_key:event})||info.title):'';await navigator.clipboard.writeText((shareTitle?shareTitle+'\n':'')+field.value);hint.textContent=shareTitle?'تم نسخ عنوان المشاركة والرابط':'تم نسخ الرابط'}catch{field.focus();field.select();hint.textContent='الرابط محدد، انسخه من المتصفح'}});
  action(dlg,'إغلاق',()=>dlg.close());dlg.append(hint);dlg.onclose=()=>dlg.remove();document.body.append(dlg);dlg.showModal()
 }
+function registrationShareLink(){const base=String(window.WORKSHOPS?.url||'').replace(/\/$/,'');return base?base+'/functions/v1/workshop-form/share?event='+encodeURIComponent(event):shareLink()}
 function shareLink(){
  
  const code=btoa(String.fromCharCode(...event.replace(/-/g,'').match(/../g).map(x=>parseInt(x,16)))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
@@ -193,7 +204,7 @@ const box=get('responses');box.hidden=false;box.replaceChildren(text('h2','ال�
 action(box,'تنزيل الردود Excel',()=>{const rows=[['تاريخ الإرسال','البريد',...ids.map(k=>labels[k])],...data.map(r=>[r.created,r.status,...ids.map(k=>values(r.answers[k]))])];const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),'الردود');XLSX.writeFile(wb,name+'.xlsx')});
 for(const r of data){const a=text('article','');box.append(a);a.append(text('small',r.created+' · '+r.status));for(const [k,v] of Object.entries(r.answers)){a.append(text('p',r.labels[k]+' — '+values(v)));if(Array.isArray(v))for(const f of v.filter(x=>x?.path))action(a,'تنزيل '+f.name,async()=>{const w=window.open('','_blank');try{const res=await edge({action:'file',path:f.path});if(w)w.location=res.url;else location.href=res.url}catch(e){w?.close();throw e}})}
 if(r.status==='بانتظار الإرسال')action(a,'إعادة إرسال التأكيد',async()=>{try{await edge({action:'retry',id:r.id});await responses()}catch(e){let notice=a.querySelector('[role=status]');if(!notice){notice=text('p','');notice.setAttribute('role','status');a.append(notice)}notice.textContent=e.message}})}box.scrollIntoView()}
-try{if(await rpc('wp_role')!=='admin')throw Error('سجّل الدخول من لوحة الإدارة');info=await rpc('wp_form',{ev:event,typ:type});s=info.spec||defaults(type);if(new URLSearchParams(location.search).has('resume')){const draft=JSON.parse(sessionStorage.getItem('wp-preview')||'null');if(draft?.event===event&&draft?.type===type)s=draft.s}
+try{if(await rpc('wp_role')!=='admin')throw Error('سجّل الدخول من لوحة الإدارة');builderNavigation();info=await rpc('wp_form',{ev:event,typ:type});s=info.spec||defaults(type);if(new URLSearchParams(location.search).has('resume')){const draft=JSON.parse(sessionStorage.getItem('wp-preview')||'null');if(draft?.event===event&&draft?.type===type)s=draft.s}
 if(!info.spec&&!new URLSearchParams(location.search).has('resume'))s.fields=[];
 if(!s.manualNext)s.manualNext=Object.fromEntries(Object.entries(s.pageNext||{}).filter(([,v])=>v).map(([k])=>[k,true]));
 open=!!info.open;cardOpen=info.cards;get('heading').textContent=name;get('sub').textContent=info.title;draw()}catch(e){get('notice').textContent=e.message}

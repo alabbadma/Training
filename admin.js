@@ -1,5 +1,5 @@
 const el=id=>document.getElementById(id),form=el('create'),f=form.elements;
-let rows=[],selection=null,reportRows=[],currentWorkshop=null;
+let rows=[],selection=null,reportRows=[],currentWorkshop=null,posterFile=null;
 function inform(s){el('notice').textContent=s}
 function task(fn){return async e=>{e?.preventDefault();const btn=e?.submitter||e?.currentTarget;if(btn?.tagName==='BUTTON')btn.disabled=true;try{inform('');await fn(e)}catch(err){inform(err.message)}finally{if(btn?.tagName==='BUTTON')btn.disabled=false}}}
 function button(parent,label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=task(fn);parent.append(b)}
@@ -16,6 +16,20 @@ async function shortenShareLink(longUrl){
  if(data?.error)throw Error(data.error);
  if(!/^https?:\/\//.test(data?.url||''))throw Error('لم تُرجع خدمة الاختصار رابطًا صالحًا');
  return data.url;
+}
+async function edgeAction(body){
+ const {data,error}=await db.functions.invoke('workshop-form',{body});
+ if(error)throw Error(data?.error||'تعذّر تنفيذ العملية');
+ if(data?.error)throw Error(data.error);return data;
+}
+function fileBase64(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(Error('تعذّر قراءة البروشور'));reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.readAsDataURL(file)})}
+async function uploadPoster(eventId){
+ if(!posterFile)return;
+ const data=await fileBase64(posterFile);await edgeAction({action:'upload-poster',event:eventId,file:{name:posterFile.name,size:posterFile.size,data}});posterFile=null;
+}
+async function posterUrl(event){
+ if(!event.poster_path)return '';
+ try{return (await edgeAction({action:'poster',event:event.id,path:event.poster_path})).url||''}catch{return ''}
 }
 async function showShareLinks(event){
  if(!shareDialog){
@@ -59,7 +73,23 @@ async function load(){
  el('workshopList').hidden=!['list','workshop'].includes(view);
  el('editor').hidden=!['create','settings'].includes(view);el('details').hidden=true;
  if(view==='create'){el('editor').querySelector('h2').textContent='إنشاء ورشة';return}
- if(view==='list'){for(const e of items){const a=document.createElement('article');navLink(a,e.title,route('workshop',e.id));a.append(document.createTextNode(' '+e.first_day+' — '+e.last_day));box.append(a)}if(!items.length)box.textContent='لا توجد ورش بعد';return}
+ if(view==='list'){
+  box.className='workshop-cards';
+  for(const e of items){
+   const card=document.createElement('article');card.className='workshop-card';card.tabIndex=0;card.setAttribute('role','link');card.setAttribute('aria-label','فتح إعدادات '+e.title);
+   const cover=document.createElement('div');cover.className='workshop-cover';cover.style.setProperty('--workshop-theme',e.theme);cover.style.setProperty('--workshop-accent',e.accent);
+   const fallback=document.createElement('strong');fallback.textContent=e.title;cover.append(fallback);
+   const title=document.createElement('h3');title.textContent=e.title;const date=document.createElement('small');date.textContent=e.first_day+(e.first_day===e.last_day?'':' — '+e.last_day);
+   const more=document.createElement('details');more.className='card-menu';const summary=document.createElement('summary');summary.textContent='⋮';summary.setAttribute('aria-label','خيارات '+e.title);const menu=document.createElement('div');
+   const menuLink=(label,href)=>{const a=document.createElement('a');a.textContent=label;a.href=href;menu.append(a)};
+   menuLink('تعديل الورشة',route('settings',e.id));menuLink('إدارة الورشة',route('workshop',e.id));
+   const copy=document.createElement('button');copy.type='button';copy.textContent='نسخ نموذج التسجيل';copy.onclick=task(async()=>{if(!confirm('إنشاء نسخة جديدة من إعدادات الورشة ونموذج التسجيل فقط؟ لن تُنسخ الردود أو المشاركون أو البطاقات أو التقارير أو الروابط أو البروشور.'))return;const newId=await rpc('wp_duplicate_workshop',{event_key:e.id});location.assign(route('settings',newId))});menu.append(copy);
+   const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent='حذف الورشة';remove.onclick=task(async()=>{if(!confirm('سيتم حذف ورشة «'+e.title+'» نهائيًا مع جميع المشاركين والبطاقات والردود والحضور والانصراف والتقارير والمرفقات والروابط. هل تريد المتابعة؟'))return;if(!confirm('تأكيد أخير: لا يمكن التراجع عن حذف هذه الورشة.'))return;await edgeAction({action:'delete-workshop',event:e.id});card.remove();if(!box.children.length)box.textContent='لا توجد ورش بعد';inform('تم حذف الورشة وكل ما يتعلق بها')});menu.append(remove);more.append(summary,menu);
+   card.append(cover,title,date,more);const open=()=>location.assign(route('settings',e.id));card.onclick=ev=>{if(!ev.target.closest('.card-menu'))open()};card.onkeydown=ev=>{if((ev.key==='Enter'||ev.key===' ')&&!ev.target.closest('.card-menu')){ev.preventDefault();open()}};box.append(card);
+   posterUrl(e).then(src=>{if(!src)return;const img=document.createElement('img');img.alt='بروشور '+e.title;img.src=src;cover.replaceChildren(img)});
+  }
+  if(!items.length)box.textContent='لا توجد ورش بعد';return
+ }
  if(!event){location.replace(route('list'));return}
  selection=id;currentWorkshop=event;document.querySelector('header h1').textContent=event.title;
  if(view==='workshop'){el('workshopList').querySelector('h2').textContent='إدارة الورشة';box.className='toolbar';
@@ -86,12 +116,12 @@ logoutButton.onclick=task(async()=>{await db.auth.signOut();location.reload()});
 el('newEvent').onclick=()=>{el('editor').hidden=!el('editor').hidden};
 function preview(){el('preview').textContent=f.title.value||'معاينة اسم الورشة';el('preview').style.background=f.theme.value;el('preview').style.borderBottom='5px solid '+f.accent.value;el('exitFields').hidden=!f.checkout.checked}
 form.oninput=preview;preview();
-el('poster').onchange=task(async()=>{const file=el('poster').files[0];if(!file)return;const img=await createImageBitmap(file),c=document.createElement('canvas');c.width=c.height=80;const g=c.getContext('2d');g.drawImage(img,0,0,80,80);img.close();const data=g.getImageData(0,0,80,80).data,bins=new Map();for(let i=0;i<data.length;i+=4){const rgb=Array.from(data.slice(i,i+3));if(data[i+3]<128||Math.max(...rgb)-Math.min(...rgb)<45)continue;const k=rgb.map(x=>Math.min(255,Math.round(x/32)*32)).join(',');bins.set(k,(bins.get(k)||0)+1)}
+el('poster').onchange=task(async()=>{const file=el('poster').files[0];if(!file)return;if(file.size>3*1048576)throw Error('حجم البروشور يجب ألا يتجاوز 3 MB');posterFile=file;const img=await createImageBitmap(file),c=document.createElement('canvas');c.width=c.height=80;const g=c.getContext('2d');g.drawImage(img,0,0,80,80);img.close();const data=g.getImageData(0,0,80,80).data,bins=new Map();for(let i=0;i<data.length;i+=4){const rgb=Array.from(data.slice(i,i+3));if(data[i+3]<128||Math.max(...rgb)-Math.min(...rgb)<45)continue;const k=rgb.map(x=>Math.min(255,Math.round(x/32)*32)).join(',');bins.set(k,(bins.get(k)||0)+1)}
 const colors=[...bins.keys()].sort((a,b)=>bins.get(b)-bins.get(a)).map(x=>x.split(',').map(Number));if(!colors.length){inform('يمكن اختيار اللونين يدويًا لهذا البروشور');return}const main=colors[0],accent=colors.find(c=>c.reduce((s,v,i)=>s+Math.abs(v-main[i]),0)>170)||[231,157,54];const hex=c=>'#'+c.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('');const scale=Math.min(1,96/(0.21*main[0]+0.72*main[1]+0.07*main[2]||1));f.theme.value=hex(main.map(x=>x*scale));f.accent.value=hex(accent);preview()});
 el('excel').onchange=task(async()=>{rows=[];el('count').textContent='';const file=el('excel').files[0];if(!file)return;const wb=XLSX.read(await file.arrayBuffer());const all=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''});const headers=all.shift()||[];for(const [id,regex] of [['ids',/هوية|السجل|national.?id/i],['names',/اسم|name/i]]){const s=el(id);s.replaceChildren();headers.forEach((v,i)=>s.add(new Option(v||'عمود '+(i+1),i)));s.selectedIndex=headers.findIndex(v=>regex.test(v))}rows=all.filter(r=>r.some(x=>String(x).trim()));el('count').textContent='عدد السجلات: '+rows.length});
 function digits(s){return String(s).trim().replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632)}
-form.onsubmit=task(async()=>{if(rows.length&&(el('ids').selectedIndex<0||el('names').selectedIndex<0))throw Error('اختر ملف الأسماء وعمودي الهوية والاسم');const seen=new Set();const roster=rows.map((r,i)=>{const id=digits(r[el('ids').value]),name=String(r[el('names').value]||'').trim();if(!/^\d{10}$/.test(id)||!name||seen.has(id))throw Error('تحقق من بيانات السجل '+(i+1)+' أو تكراره');seen.add(id);return{id,name}});const settings=Object.fromEntries(new FormData(form));settings.day_times=dayTimes.values();settings.checkout=f.checkout.checked;settings.early=settings.checkout&&f.early.checked;if(settings.first>settings.last||settings.opens>settings.punctual||settings.punctual>settings.closes||(settings.checkout&&(settings.closes>settings.exit_start||settings.exit_start>settings.exit_end)))throw Error('راجع ترتيب التواريخ والأوقات');if(view==='settings'){settings.active=f.active.checked;settings.cards_open=f.cards_open.checked;await rpc('wp_edit_workshop',{event_key:selection,settings});await rpc('wp_share_title_set',{event_key:selection,share_title:settings.share_title});document.querySelector('header h1').textContent=settings.title;inform('تم حفظ إعدادات الورشة');return}
-const id=await rpc('wp_create',{settings,roster});await rpc('wp_share_title_set',{event_key:id,share_title:settings.share_title});location.assign(route('workshop',id))});
+form.onsubmit=task(async()=>{if(rows.length&&(el('ids').selectedIndex<0||el('names').selectedIndex<0))throw Error('اختر ملف الأسماء وعمودي الهوية والاسم');const seen=new Set();const roster=rows.map((r,i)=>{const id=digits(r[el('ids').value]),name=String(r[el('names').value]||'').trim();if(!/^\d{10}$/.test(id)||!name||seen.has(id))throw Error('تحقق من بيانات السجل '+(i+1)+' أو تكراره');seen.add(id);return{id,name}});const settings=Object.fromEntries(new FormData(form));settings.day_times=dayTimes.values();settings.checkout=f.checkout.checked;settings.early=settings.checkout&&f.early.checked;if(settings.first>settings.last||settings.opens>settings.punctual||settings.punctual>settings.closes||(settings.checkout&&(settings.closes>settings.exit_start||settings.exit_start>settings.exit_end)))throw Error('راجع ترتيب التواريخ والأوقات');if(view==='settings'){settings.active=f.active.checked;settings.cards_open=f.cards_open.checked;await rpc('wp_edit_workshop',{event_key:selection,settings});await rpc('wp_share_title_set',{event_key:selection,share_title:settings.share_title});await uploadPoster(selection);document.querySelector('header h1').textContent=settings.title;inform('تم حفظ إعدادات الورشة');return}
+const id=await rpc('wp_create',{settings,roster});await rpc('wp_share_title_set',{event_key:id,share_title:settings.share_title});await uploadPoster(id);location.assign(route('workshop',id))});
 el('addition').onsubmit=task(async e=>{const data=Object.fromEntries(new FormData(e.target));await rpc('wp_add',{ev:selection,nid:digits(data.nid),fullname:data.fullname});e.target.reset();await refreshCandidates(selection);inform('تم اعتماد المشارك')});
 const reportBox=el('report').parentElement;
 const reportControls=document.createElement('div');

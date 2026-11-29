@@ -37,3 +37,17 @@ details:not([open])>.type-grid{display:none}
 .type-grid button{background:#f1f5f6;color:#1c3941;border-color:#c5d3d8;min-width:0;flex-direction:column;line-height:1.3}
 .drag-handle{touch-action:none;cursor:grab;background:#edf4f3;color:#274f48;float:inline-end}.moving{opacity:.65}.drop-before{outline:0;border-top:4px solid #337b85}.drop-after{outline:0;border-bottom:4px solid #337b85}.field-error{color:#a3232c;display:block}input[aria-invalid=true]{border-color:#a3232c}
 .orange{background:#f39a32}
+.tab-navigation{position:relative;display:flex;justify-content:flex-start;margin-block:12px;z-index:10}
+.tab-navigation .nav-toggle{width:46px;height:42px;padding:0;margin:0;font-size:25px;line-height:1;background:#507366}
+.tab-navigation .nav-menu{position:absolute;inset-inline-start:0;top:calc(100% + 7px);min-width:200px;padding:7px;background:#fff;border:1px solid #c9d8d4;border-radius:12px;box-shadow:0 8px 24px #173c4230}
+.tab-navigation .nav-menu :is(a.btn,button){display:block;width:100%;margin:3px 0;text-align:right;background:#eef4f2;color:#174f46;box-shadow:none}
+.tab-navigation .nav-menu :is(a.btn,button):hover{background:#dfece7}
+.workshop-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px}
+.workshop-card{position:relative;display:grid;grid-template-columns:1fr auto;grid-template-areas:"title menu" "cover cover" "date date";gap:7px 10px;margin:0;padding:10px 0 13px;overflow:visible;border-radius:16px;cursor:pointer;box-shadow:0 3px 12px #173c4214;transition:transform .16s ease,box-shadow .16s ease}
+.workshop-card:hover,.workshop-card:focus-visible{transform:translateY(-2px);box-shadow:0 7px 20px #173c4224;outline:2px solid #6c9c8e;outline-offset:2px}
+.workshop-cover{grid-area:cover;display:grid;place-items:center;min-height:145px;overflow:hidden;background:linear-gradient(135deg,var(--workshop-theme,#507366),var(--workshop-accent,#f39a32));color:#fff;padding:18px;text-align:center}
+.workshop-cover img{width:100%;height:180px;object-fit:cover;display:block}.workshop-cover strong{font-size:1.15rem;line-height:1.8}
+.workshop-card h3{grid-area:title;margin:4px 14px 0;font-size:1rem;line-height:1.55}.workshop-card>small{grid-area:date;margin:0 14px;color:#60767a;font-size:.78rem}
+.card-menu{grid-area:menu;position:relative;align-self:center;margin-inline-end:9px}.card-menu>summary{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;font-size:25px;line-height:1;cursor:pointer;list-style:none;color:#315c53}.card-menu>summary::-webkit-details-marker{display:none}.card-menu>summary:hover{background:#edf4f1}
+.card-menu>div{position:absolute;z-index:20;inset-inline-end:0;top:42px;width:190px;padding:6px;background:#fff;border:1px solid #cad9d5;border-radius:11px;box-shadow:0 9px 24px #173c4230}.card-menu :is(a,button){display:block;width:100%;padding:9px 10px;margin:0;border-radius:7px;background:#fff;color:#204f46;text-align:right;text-decoration:none;box-shadow:none}.card-menu :is(a,button):hover{background:#edf4f1}.card-menu .danger{color:#a52631}.card-menu .danger:hover{background:#fff0f1}
+@media(max-width:540px){.workshop-cards{grid-template-columns:1fr 1fr;gap:10px}.workshop-cover{min-height:105px}.workshop-cover img{height:125px}.workshop-card h3{font-size:.88rem;margin-inline:10px}.workshop-card>small{margin-inline:10px;font-size:.7rem}.card-menu{margin-inline-end:5px}}

@@ -39,7 +39,7 @@ function scanRegion(video){
  const ratio=video.clientWidth / video.clientHeight || 16/9;
  const width=Math.max(1,Math.min(vw,Math.round(vh*ratio)));
  const height=Math.max(1,Math.min(vh,Math.round(vw/ratio)));
- const scale=Math.min(1,940/width);
+ const scale=Math.min(1,960/width);
  return {x:Math.floor((vw-width)/2),y:Math.floor((vh-height)/2),width,height,
    downScaledWidth:Math.max(1,Math.round(width*scale)),downScaledHeight:Math.max(1,Math.round(height*scale))}
 }
@@ -71,7 +71,7 @@ async function start(flip=false){
  if(locked||starting)return;starting=true;buttons();
  try{
    const video=el('camera');el('board').hidden=true;
-   if(!reader)reader=new QrScanner(video,result,{preferredCamera:facing,maxScansPerSecond:60,calculateScanRegion:scanRegion,returnDetailedScanResult:true});
+   if(!reader)reader=new QrScanner(video,result,{preferredCamera:facing,maxScansPerSecond:30,calculateScanRegion:scanRegion,returnDetailedScanResult:true});
    if(flip){facing=facing==='environment'?'user':'environment';await reader.setCamera(facing)}
    if(!active){await reader.start();active=true}
    lastCode='';
