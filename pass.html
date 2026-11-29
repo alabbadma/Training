@@ -9,11 +9,11 @@ button,a{display:inline-block;background:#084d59;color:white;padding:10px 18px;b
 #status{color:#92400e}footer{background:#043f4b;color:white;font-size:11px;padding:10px}canvas{display:block;width:min(100%,300px);height:auto;margin:auto;border:1px solid #cddcde}
 #result{padding:16px;background:#f6f8f8}nav{margin-top:12px;display:flex;gap:8px;justify-content:center}nav button{background:white;color:#084d59;border:1px solid #9eb6bb}
 [hidden]{display:none!important}@page{size:65mm 96mm;margin:0}@media print{html,body,main,#result{display:block;width:65mm;height:96mm;padding:0;margin:0;border:0;border-radius:0;box-shadow:none;background:white;min-height:0}main>*:not(#result),nav,#printHint{display:none!important}canvas{width:65mm;height:96mm;border:0}}
-@media print{#workshopNav{display:none!important}}</style></head><body><main><nav id="workshopNav" style="margin:8px" hidden></nav><h1 id="title">بطاقة الدخول</h1>
+</style></head><body><main><h1 id="title">بطاقة الدخول</h1>
 <form novalidate><h2>استخراج بطاقة الدخول</h2><label for="nid">رقم الهوية الوطنية</label><input id="nid" dir="ltr" inputmode="numeric" maxlength="10" required><button>عرض بطاقة الدخول</button><div role="status" id="status"></div></form>
 <section id="result" hidden><canvas width="780" height="1152" aria-label="بطاقة حضور الورشة"></canvas><nav><a id="save" download="بطاقة-الدخول.pdf">تحميل البطاقة</a><button id="desktopPrint" onclick="window.print()">طباعة البطاقة</button><button id="mobilePrint" type="button" hidden>طباعة البطاقة</button></nav></section>
 <button id="back" type="button" hidden style="margin:0 0 16px">رجوع إلى صفحة البحث</button>
-<footer>جميع الحقوق محفوظة<br>أ. محمد بن عبدالعزيز العباد 0563660366</footer></main><script>
+<footer>جميع الحقوق محفوظة 2026<br>أ. محمد بن عبدالعزيز العباد 0563660366</footer></main><script>
 const modules={"./QR8bitByte":function(module,require){
 var QRMode = require('./QRMode');
 
@@ -1295,7 +1295,7 @@ async function showCard(d){
     const n=qr.getModuleCount(),unit=Math.floor(400/(n+8)),left=(780-unit*n)/2,top=715-unit*n/2;
     for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c))rect(Math.round(left+c*unit),Math.round(top+r*unit),unit,unit,'#000');
     line('أظهر هذه البطاقة عند الدخول لتسجيل حضورك',970,31,'#174a56',600);
-    rect(0,1050,780,102,eventInfo.theme);line('جميع الحقوق محفوظة',1092,23,'white',600);
+    rect(0,1050,780,102,eventInfo.theme);line('جميع الحقوق محفوظة 2026',1092,23,'white',600);
     line('أ. محمد بن عبدالعزيز العباد 0563660366',1130,23,'white',600);
     // Keep the frame inside the shared artwork, with a white outer margin.
     g.save();
@@ -1353,11 +1353,8 @@ form.onsubmit=function(e){
   if(!/^[0-9]{10}$/.test(id)){back.hidden=false;statusBox.textContent='أدخل رقم الهوية المكوّن من 10 أرقام.';return;}
   back.hidden=true;form.querySelector('button').disabled=true;statusBox.textContent='جارٍ التحقق من التسجيل…';
   function fail(msg){back.hidden=false;statusBox.textContent=msg;form.querySelector('button').disabled=false;}
-  rpc('wp_card',{ev:eventId,nid:id}).then(d=>d?showCard(d):fail('لا توجد بطاقة متاحة لهذه الهوية في الورشة')).catch(()=>fail('تعذّر الاتصال. أعد المحاولة.'));
+  rpc('wp_card',{ev:eventId,nid:id}).then(d=>d?showCard(d):fail('رقم الهوية غير مسجل في هذه الورشة')).catch(()=>fail('تعذّر الاتصال. أعد المحاولة.'));
 };
 statusBox.textContent="";back.hidden=!statusBox.textContent;const initial=null;if(initial)showCard(initial);
 
-</script></body><script src="press.js"></script><script>
-(()=>{const p=new URLSearchParams(location.search),bar=document.getElementById('workshopNav');if(!bar||!(location.pathname.endsWith('builder.html')||p.get('admin')==='1'))return;
-bar.hidden=false;for(const [label,href] of [['رجوع','index.html?view=workshop&event='+encodeURIComponent(p.get('event')||'')],['قائمة الورش','index.html?view=list'],['الرئيسية','index.html?view=create']]){const a=document.createElement('a');a.href=href;a.textContent=label;a.className='btn';bar.append(a,' ')}
-})();</script></html>
+</script></body></html>

@@ -39,7 +39,6 @@ function scanRegion(video){
  const ratio=video.clientWidth / video.clientHeight || 16/9;
  const width=Math.max(1,Math.min(vw,Math.round(vh*ratio)));
  const height=Math.max(1,Math.min(vh,Math.round(vw/ratio)));
- // A compact frame is decoded faster on phones while the whole visible camera area stays active.
  const scale=Math.min(1,960/width);
  return {x:Math.floor((vw-width)/2),y:Math.floor((vh-height)/2),width,height,
    downScaledWidth:Math.max(1,Math.round(width*scale)),downScaledHeight:Math.max(1,Math.round(height*scale))}
@@ -85,10 +84,8 @@ async function start(flip=false){
 function stop(){active=false;reader?.destroy();reader=null}
 el('scan').onclick=()=>start();el('flip').onclick=()=>start(true);
 window.addEventListener('pagehide',stop);
-async function enter(){const role=await rpc('wp_role');if(!['admin','scanner'].includes(role))throw Error('يلزم حساب معتمد للكشك');const ev=await rpc('wp_info',{ev:eventKey});if(!ev)throw Error('الورشة غير مفعلة');el('title').textContent=document.title=ev.title;el('title').style.color=ev.theme;el('auth').hidden=true;el('station').hidden=false;el('exit').textContent=role==='admin'?'خروج المشرف':'خروج';el('exit').hidden=false;el('notice').textContent=''}
-el('signin').onsubmit=async e=>{e.preventDefault();try{if(!db)throw Error('أكمل إعداد الاتصال');const {error}=await db.auth.signInWithPassword(Object.fromEntries(new FormData(e.target)));if(error)throw error;await enter()}catch(err){el('notice').textContent=err.message}};
-el('exit').onclick=async()=>{await stop();await db.auth.signOut();location.reload()};
-(async()=>{try{if(!db)throw Error('أكمل إعداد الاتصال في config.js');if((await db.auth.getSession()).data.session)await enter()}catch(e){el('notice').textContent=e.message}})();
+async function enter(){const ev=await rpc('wp_info',{ev:eventKey});if(!ev)throw Error('الورشة غير مفعلة');el('title').textContent=document.title=ev.title;el('title').style.color=ev.theme;el('auth').hidden=true;el('station').hidden=false;el('exit').hidden=true;el('notice').textContent=''}
+(async()=>{try{if(!db)throw Error('أكمل إعداد الاتصال في config.js');await enter()}catch(e){el('notice').textContent=e.message}})();
 
 function clock(){const now=new Date();el('day').textContent=now.toLocaleDateString('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh'});el('clock').textContent=now.toLocaleTimeString('ar-SA-u-nu-latn',{timeZone:'Asia/Riyadh'});}
 clock();setInterval(clock,1000);
