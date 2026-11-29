@@ -39,8 +39,8 @@ function scanRegion(video){
  const ratio=video.clientWidth / video.clientHeight || 16/9;
  const width=Math.max(1,Math.min(vw,Math.round(vh*ratio)));
  const height=Math.max(1,Math.min(vh,Math.round(vw/ratio)));
- // 640px keeps enough QR detail while avoiding the heavy 960px frame processing on phones.
- const scale=Math.min(1,640/width);
+ // A compact frame is decoded faster on phones while the whole visible camera area stays active.
+ const scale=Math.min(1,512/width);
  return {x:Math.floor((vw-width)/2),y:Math.floor((vh-height)/2),width,height,
    downScaledWidth:Math.max(1,Math.round(width*scale)),downScaledHeight:Math.max(1,Math.round(height*scale))}
 }
@@ -51,7 +51,6 @@ function buttons(){
 async function result({data:code}){
  if(!active||locked||starting||!code||lastCode===code)return;
  lastCode=code;locked=true;buttons();
- const camera=el('camera');camera.classList.remove('detected');camera.offsetWidth;camera.classList.add('detected');
  el('board').hidden=true;
  try{
    const args={event_key:eventKey,code,approve:false};
@@ -93,3 +92,5 @@ el('exit').onclick=async()=>{await stop();await db.auth.signOut();location.reloa
 
 function clock(){const now=new Date();el('day').textContent=now.toLocaleDateString('ar-SA-u-ca-gregory-nu-latn',{timeZone:'Asia/Riyadh'});el('clock').textContent=now.toLocaleTimeString('ar-SA-u-nu-latn',{timeZone:'Asia/Riyadh'});}
 clock();setInterval(clock,1000);
+// Keep the already authenticated data path warm so the scan result is not delayed after idle time.
+setInterval(()=>{if(active&&!locked)void rpc('wp_info',{ev:eventKey}).catch(()=>{})},30000);

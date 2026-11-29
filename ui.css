@@ -36,3 +36,4 @@ details:has(>.type-grid){padding:8px;border:1px solid #cfddde;border-radius:10px
 details:not([open])>.type-grid{display:none}
 .type-grid button{background:#f1f5f6;color:#1c3941;border-color:#c5d3d8;min-width:0;flex-direction:column;line-height:1.3}
 .drag-handle{touch-action:none;cursor:grab;background:#edf4f3;color:#274f48;float:inline-end}.moving{opacity:.65}.drop-before{outline:0;border-top:4px solid #337b85}.drop-after{outline:0;border-bottom:4px solid #337b85}.field-error{color:#a3232c;display:block}input[aria-invalid=true]{border-color:#a3232c}
+.orange{background:#f39a32}
