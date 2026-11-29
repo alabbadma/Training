@@ -84,7 +84,7 @@ async function start(flip=false){
 function stop(){active=false;reader?.destroy();reader=null}
 el('scan').onclick=()=>start();el('flip').onclick=()=>start(true);
 window.addEventListener('pagehide',stop);
-async function enter(){if(!['admin','scanner'].includes(await rpc('wp_role')))throw Error('يلزم حساب مشرف معتمد');const ev=await rpc('wp_info',{ev:eventKey});if(!ev)throw Error('الورشة غير مفعلة');el('title').textContent=document.title=ev.title;el('title').style.color=ev.theme;el('auth').hidden=true;el('station').hidden=false;el('exit').hidden=false;el('notice').textContent=''}
+async function enter(){const role=await rpc('wp_role');if(!['admin','scanner'].includes(role))throw Error('يلزم حساب معتمد للكشك');const ev=await rpc('wp_info',{ev:eventKey});if(!ev)throw Error('الورشة غير مفعلة');el('title').textContent=document.title=ev.title;el('title').style.color=ev.theme;el('auth').hidden=true;el('station').hidden=false;el('exit').textContent=role==='admin'?'خروج المشرف':'خروج';el('exit').hidden=false;el('notice').textContent=''}
 el('signin').onsubmit=async e=>{e.preventDefault();try{if(!db)throw Error('أكمل إعداد الاتصال');const {error}=await db.auth.signInWithPassword(Object.fromEntries(new FormData(e.target)));if(error)throw error;await enter()}catch(err){el('notice').textContent=err.message}};
 el('exit').onclick=async()=>{await stop();await db.auth.signOut();location.reload()};
 (async()=>{try{if(!db)throw Error('أكمل إعداد الاتصال في config.js');if((await db.auth.getSession()).data.session)await enter()}catch(e){el('notice').textContent=e.message}})();

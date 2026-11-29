@@ -7,12 +7,24 @@ function url(page,id){const u=new URL(page,location.href);u.searchParams.set('ev
 const params=new URLSearchParams(location.search), view=params.get('view')||'create';
 function route(view,id){const u=new URL('index.html',location.href);u.searchParams.set('view',view);if(id)u.searchParams.set('event',id);return u.href}
 function navLink(parent,label,href){const a=document.createElement('a');a.className='btn';a.textContent=label;a.href=href;parent.append(a)}
+const logoutButton=el('logout');
+function navigationMenu(nav){
+ nav.replaceChildren();nav.className='tab-navigation';
+ const toggle=document.createElement('button'),menu=document.createElement('div');
+ toggle.type='button';toggle.className='nav-toggle';toggle.textContent='☰';toggle.setAttribute('aria-label','فتح قائمة التبويبات');toggle.setAttribute('aria-expanded','false');
+ menu.className='nav-menu';menu.hidden=true;nav.append(toggle,menu);
+ toggle.onclick=()=>{menu.hidden=!menu.hidden;toggle.setAttribute('aria-expanded',String(!menu.hidden))};
+ menu.onclick=()=>{menu.hidden=true;toggle.setAttribute('aria-expanded','false')};
+ nav.onfocusout=e=>{if(!nav.contains(e.relatedTarget)){menu.hidden=true;toggle.setAttribute('aria-expanded','false')}};
+ return menu;
+}
 async function load(){
  const items=await rpc('wp_events'),id=params.get('event'),event=items.find(e=>e.id===id);
- const nav=el('navigation'),box=el('events');nav.replaceChildren();box.replaceChildren();el('newEvent').hidden=true;
- if(view!=='create')navLink(nav,'الرئيسية',route('create'));
- if(view!=='list')navLink(nav,'قائمة الورش',route('list'));
- if(view!=='create')navLink(nav,'رجوع',view==='list'?route('create'):view==='workshop'||!event?route('list'):route('workshop',id));
+ const nav=el('navigation'),navMenu=navigationMenu(nav),box=el('events');box.replaceChildren();el('newEvent').hidden=true;
+ if(view!=='create')navLink(navMenu,'الرئيسية',route('create'));
+ if(view!=='list')navLink(navMenu,'قائمة الورش',route('list'));
+ if(view!=='create')navLink(navMenu,'رجوع',view==='list'?route('create'):view==='workshop'||!event?route('list'):route('workshop',id));
+ logoutButton.textContent='خروج';navMenu.append(logoutButton);
  el('workshopList').hidden=!['list','workshop'].includes(view);
  el('editor').hidden=!['create','settings'].includes(view);el('details').hidden=true;
  if(view==='create'){el('editor').querySelector('h2').textContent='إنشاء ورشة';return}
@@ -38,7 +50,7 @@ async function load(){
 }
 async function enter(){if(await rpc('wp_role')!=='admin')throw Error('يلزم حساب مدير.');await load();el('login').hidden=true;el('desk').hidden=false}
 el('signin').onsubmit=task(async e=>{if(!db)throw Error('أكمل إعداد الاتصال في config.js');const v=new FormData(e.target);const {error}=await db.auth.signInWithPassword(Object.fromEntries(v));if(error)throw error;await enter()});
-el('logout').onclick=task(async()=>{await db.auth.signOut();location.reload()});
+logoutButton.onclick=task(async()=>{await db.auth.signOut();location.reload()});
 el('newEvent').onclick=()=>{el('editor').hidden=!el('editor').hidden};
 function preview(){el('preview').textContent=f.title.value||'معاينة اسم الورشة';el('preview').style.background=f.theme.value;el('preview').style.borderBottom='5px solid '+f.accent.value;el('exitFields').hidden=!f.checkout.checked}
 form.oninput=preview;preview();
@@ -58,7 +70,8 @@ const style=document.createElement('style');
 style.textContent=`
 .report-tools{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}
 .report-tools label{display:inline-flex;align-items:center;gap:5px;margin:0}
-.report-tools select,#report select{width:auto!important;max-width:100%;min-height:32px;padding:3px 7px;margin:0!important;font:inherit}
+.report-tools select{width:auto!important;max-width:100%;min-height:32px;padding:3px 7px;margin:0!important;font:inherit}
+#report select{width:12rem!important;min-width:12rem;min-height:32px;padding:3px 7px;margin:0!important;font:inherit}
 #report :is(td,th){padding:6px 5px}
 #report thead tr:first-child th{vertical-align:middle}
 #report thead tr:nth-child(2) th{font-size:.88em;background:#f3f8f6}
